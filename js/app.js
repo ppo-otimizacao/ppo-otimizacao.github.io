@@ -1,0 +1,215 @@
+import { DATA } from './data.js';
+import { T, LANGS, NAMES, PHASES } from './text.js';
+import { esc, moneyChart, profitChart, fitChart } from './chart.js';
+import { number, whole, cells } from './parse.js';
+import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
+import { simulate } from '../engine/ppo.js';
+
+const $ = s => document.querySelector(s), KEY = 'ppo-1', MAXAGE = 200, MAXROWS = 400, COLS = [1, 2, 3], C = ['w', 'f', 'm'], DASH = ['', '9 6', '2 6'];
+const example = (key, i) => { const { price, birds, op, phases, rows } = DATA[key][i]; return { name: '', price, birds, op, phases: phases.map((p, k) => [...p, k]), rows, own: false }; };
+const S = { lang: 'pt', animal: 'frango', unit: 'kg', sel: { frango: 0, kg: 1, duzia: 1 }, sc: Object.fromEntries(Object.keys(DATA).map(k => [k, [0, 1, 2].map(i => example(k, i))])), all: false, open: false };
+const key = () => S.animal === 'frango' ? 'frango' : S.unit, at = () => S.sel[key()], cur = () => S.sc[key()][at()], hens = () => S.animal !== 'frango';
+const li = () => LANGS.indexOf(S.lang), loc = () => ['pt-BR', 'en-US', 'es'][li()], CUR = () => S.lang === 'pt' ? 'R$' : '$';
+const t = (k, o = {}) => T[k][li()].replace('{c}', CUR()).replace(/\{(\w+)\}/g, (_, n) => o[n]);
+const num = (v, d = 0, min = d) => v.toLocaleString(loc(), { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' }).replace('-', '−');
+const money = (v, d = 0) => (v < 0 && Math.abs(v) >= .5 * 10 ** -d ? '−' : '') + CUR() + (S.lang === 'pt' ? '\u00a0' : '') + num(Math.abs(v), d);
+const short = v => (v < 0 ? '−' : '') + Math.abs(v).toLocaleString(loc(), { notation: 'compact', maximumFractionDigits: 2 });
+const age = n => `${n} ${t(hens() ? (n === 1 ? 'week' : 'weeks') : (n === 1 ? 'day' : 'days'))}`, name = i => S.sc[key()][i].name.trim() || NAMES[key()][i][li()];
+const field = (v, min = 0) => v.toLocaleString(loc(), { minimumFractionDigits: min, maximumFractionDigits: 10, useGrouping: false });
+
+/* calculation: the workbook's own curves for the example data, new ones for data the person entered */
+const cache = new WeakMap(), points = (rows, j) => rows.filter(r => r[j] !== null).map(r => [r[0], r[j]]).sort((a, b) => a[0] - b[0]);
+function curves(k, i) {
+  const s = S.sc[k][i]; if (cache.has(s.rows)) return cache.get(s.rows);
+  const out = { pts: COLS.map(j => points(s.rows, j)) }; out.last = Math.floor(Math.min(...out.pts.map(p => p.at(-1)[0])));
+  C.forEach((c, j) => { out[c] = s.own ? fitSeries(out.pts[j], out.last) : choose(DATA[k][i].curves[c].map(fromSheet), out.pts[j]); });
+  cache.set(s.rows, out); return out;
+}
+function result(k, i) {
+  const s = S.sc[k][i], c = curves(k, i), zero = k === 'frango' ? [] : c.pts[0].filter(p => p[1] <= 0);
+  return { s, c, ...simulate({ ...s, unit: k === 'duzia' ? 12 : 1, start: zero.length ? zero.at(-1)[0] : 0, last: s.own ? c.last : undefined }, { w: c.w.best, f: c.f.best, m: c.m.best }) };
+}
+
+/* what is kept: only plausible numbers are read back, from the browser or from a link */
+const fin = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
+function clean(o, k, i) {
+  const e = example(k, i); if (!o || typeof o !== 'object') return e;
+  if (typeof o.name === 'string') e.name = o.name.slice(0, 40);
+  if (fin(o.price, 1e-9, 1e9)) e.price = o.price; if (fin(o.birds, 1, 1e10)) e.birds = Math.round(o.birds); if (fin(o.op, 0, 1000)) e.op = o.op;
+  if (Array.isArray(o.phases) && o.phases.length && o.phases.length <= 20 && o.phases.every((p, j) => Array.isArray(p) && Number.isInteger(p[0]) && fin(p[0], (o.phases[j - 1]?.[0] ?? 0) + 1, MAXAGE) && fin(p[1], 1e-9, 1e9))) e.phases = o.phases.map(p => [p[0], p[1], Number.isInteger(p[2]) ? p[2] : null]);
+  if (o.own && Array.isArray(o.rows) && o.rows.length <= MAXROWS && o.rows.every(r => Array.isArray(r) && fin(r[0], 0, MAXAGE) && COLS.every(j => r[j] === null || fin(r[j], 0, 1e6))) && enough(o.rows)) { e.rows = o.rows.map(r => r.slice(0, 4)); e.own = true; }
+  return e;
+}
+const enough = rows => COLS.every(j => new Set(points(rows, j).map(p => p[0])).size >= 6);
+const pack = () => ({ animal: S.animal, unit: S.unit, sel: S.sel, sc: Object.fromEntries(Object.entries(S.sc).map(([k, L]) => [k, L.map(({ rows, draft, ...s }) => s.own ? { ...s, rows } : s)])) });
+function unpack(o) {
+  if (!o || typeof o !== 'object') return; if (o.animal === 'poedeiras' || o.animal === 'frango') S.animal = o.animal; if (o.unit === 'kg' || o.unit === 'duzia') S.unit = o.unit;
+  for (const k in DATA) { if ([0, 1, 2].includes(o.sel?.[k])) S.sel[k] = o.sel[k]; S.sc[k] = [0, 1, 2].map(i => clean(o.sc?.[k]?.[i], k, i)); }
+}
+const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(pack())); } catch { /* private mode: nothing is kept */ } };
+const url = () => { const u = new URL(location.href); u.hash = ''; u.search = ''; u.searchParams.set('lang', S.lang); if (hens()) { u.searchParams.set('a', 'poedeiras'); u.searchParams.set('u', S.unit); } return u; };
+const encode = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const decode = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+
+/* inputs */
+const seg = (list, on, attr, label) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, n]) => `<button type="button" data-${attr}="${v}" aria-pressed="${v === on}">${esc(n)}</button>`).join('')}</div>`;
+const input = (id, label, v, unit, hint = '') => `<div><label class="lab" for="${id}">${label}</label><div class="box"><input id="${id}" data-in="${id}" inputmode="decimal" autocomplete="off" value="${esc(v)}" aria-describedby="${id}-e${hint ? ` ${id}-h` : ''}"><span>${unit}</span></div><p class="err" id="${id}-e"></p>${hint ? `<p class="hint" id="${id}-h">${hint}</p>` : ''}</div>`;
+const phaseName = p => PHASES[S.animal][p[2]]?.[li()];
+function drawInputs() {
+  const s = cur(), k = key(), one = s.phases.length === 1;
+  $('#inputs').innerHTML = `${hens() ? `<div><span class="lab">${t('sellby')}</span>${seg([['kg', t('kg')], ['duzia', t('duzia')]], S.unit, 'unit', t('sellby'))}</div>` : ''}
+    <div><span class="lab">${t('scenario')}</span>${seg([0, 1, 2].map(i => [i, i + 1]), at(), 'sc', t('scenario'))}</div>
+    <div><label class="lab" for="name">${t('name')}</label><div class="box"><input id="name" maxlength="40" autocomplete="off" value="${esc(name(at()))}"></div></div>
+    ${input('price', t('price_' + k), field(s.price, 2), t(k === 'duzia' ? 'perdz' : 'perkg'))}${input('birds', t('birds'), num(s.birds), t('ofbirds'))}${input('op', t('op'), field(s.op), t('opu'), t('oph'))}
+    <fieldset><legend class="lab">${t('feed')}</legend><table class="phases"><thead><tr><th scope="col">${t('phase')}</th><th scope="col">${t(hens() ? 'until_w' : 'until_d')}</th><th scope="col">${t('feedprice')}</th><td></td></tr></thead><tbody>
+    ${s.phases.map((p, i) => { const n = phaseName(p) ?? `${t('phase')} ${i + 1}`; return `<tr><th scope="row">${n}</th><td><div class="box"><input inputmode="numeric" autocomplete="off" data-ph="${i}" data-j="0" aria-label="${n}, ${t(hens() ? 'until_w' : 'until_d')}" value="${p[0]}"></div></td><td><div class="box"><input inputmode="decimal" autocomplete="off" data-ph="${i}" data-j="1" aria-label="${n}, ${t('feedprice')}" value="${field(p[1], 2)}"></div></td><td>${one ? '' : `<button type="button" class="x" data-del="${i}" aria-label="${t('delphase', { n: i + 1 })}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`}</td></tr>`; }).join('')}
+    </tbody></table><p class="err" id="ph-e" role="alert"></p>${s.phases.length < 20 && s.phases.at(-1)[0] < MAXAGE ? `<button type="button" class="link" id="addph">${t('addphase')}</button>` : ''}</fieldset>
+    <div class="acts"><button type="button" class="link" id="copyall">${t('copyall')}</button><button type="button" class="link" id="reset">${t('reset')}</button></div><p class="now" id="now" role="status"></p>`;
+}
+const mark = (el, msg, box) => { el.toggleAttribute('aria-invalid', false); if (msg) el.setAttribute('aria-invalid', 'true'); $(box).textContent = msg ? `${msg} ${t('e_keep')}` : ''; };
+function typed(el) {
+  const s = cur(), id = el.dataset.in;
+  if (el.id === 'name') { s.name = el.value === NAMES[key()][at()][li()] ? '' : el.value; keep(); return drawCompare(); }
+  if (id === 'price') { const v = number(el.value), ok = fin(v, 1e-9, 1e9); if (ok) s.price = v; mark(el, ok ? '' : t('e_num'), '#price-e'); }
+  if (id === 'birds') { const v = whole(el.value), ok = fin(v, 1, 1e10); if (ok) s.birds = v; mark(el, ok ? '' : t('e_num'), '#birds-e'); }
+  if (id === 'op') { const v = number(el.value), ok = fin(v, 0, 1000); if (ok) s.op = v; mark(el, ok ? '' : t('e_op'), '#op-e'); }
+  if (el.dataset.ph !== undefined) {
+    const rows = s.phases.map((p, i) => [0, 1].map(j => $(`[data-ph="${i}"][data-j="${j}"]`))); let bad = '';
+    const v = rows.map(([a, b]) => [whole(a.value), number(b.value)]);
+    rows.forEach(([a, b], i) => { const okA = Number.isInteger(v[i][0]) && v[i][0] > (v[i - 1]?.[0] ?? 0) && v[i][0] <= MAXAGE, okB = fin(v[i][1], 1e-9, 1e9); [[a, okA], [b, okB]].forEach(([q, ok]) => { if (ok) q.removeAttribute('aria-invalid'); else q.setAttribute('aria-invalid', 'true'); }); if (!okA) bad = t('e_age', { n: MAXAGE }); else if (!okB) bad ||= t('e_num'); });
+    $('#ph-e').textContent = bad ? `${bad} ${t('e_keep')}` : ''; if (bad) return; s.phases = v.map((p, i) => [...p, s.phases[i][2]]);
+  }
+  keep(); drawResults();
+}
+
+/* results */
+let R = [];
+const left = (vals, f) => Math.round(18 + 7.3 * Math.max(...vals.map(v => f(v).length)));
+function drawResults() { R = [0, 1, 2].map(i => result(key(), i)); drawAnswer(); drawCompare(); drawDays(); drawFlock(); }
+const plot = (id, html) => `<div class="plot" id="${id}">${html}<div class="tip" aria-hidden="true"></div></div>`;
+function hover(id, s, days, body, dots) { // the ages follow the pointer; the table below holds the same numbers
+  const box = $('#' + id), hit = box.querySelector('.c-hit'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
+  const off = () => { tip.classList.remove('on'); cross.innerHTML = ''; };
+  hit.onpointerdown = hit.onpointermove = e => {
+    const r = box.querySelector('svg').getBoundingClientRect(), x = (e.clientX - r.left) * s.W / r.width, a = Math.round(s.x0 + (x - s.m.l) / (s.W - s.m.l - s.m.r) * (s.x1 - s.x0)), n = Math.min(days, Math.max(1, a)), X = s.sx(n);
+    cross.innerHTML = `<line x1="${X}" x2="${X}" y1="${s.m.t}" y2="${s.H - s.m.b}"/>${dots(n).map(v => `<circle cx="${X}" cy="${s.sy(v)}" r="5"/>`).join('')}`;
+    tip.innerHTML = `<b>${age(n)}</b>${body(n)}`; tip.classList.add('on'); const w = tip.offsetWidth, px = X * r.width / s.W; tip.style.transform = `translate(${Math.max(0, px + 14 + w > r.width ? px - w - 14 : px + 14)}px, ${s.m.t + 4}px)`;
+  };
+  hit.onpointerleave = e => { if (e.pointerType !== 'touch') off(); }; hit.onpointercancel = off; // a finger lifts to read: the values stay until the next touch
+}
+function drawAnswer() {
+  const r = R[at()], b = r.best, k = key(), s = r.s, box = $('#answer'), good = b.profit > 0, period = s.phases.at(-1)[0], notes = [];
+  if (good && !hens() && b.age <= s.phases[0][0] && r.end > s.phases[0][0]) notes.push(t('early')); else if (good && r.atEnd) notes.push(t('atend', { a: age(b.age) }));
+  if (s.own && r.end < period) notes.push(t('short', { a: age(r.end) }));
+  const under = good ? [r.to > r.from ? t('range', { x: r.from, y: age(r.to) }) : '', hens() && r.even > 1 ? t('even', { a: age(r.even) }) : ''].filter(Boolean).join(' ') : t('lossd', { p: money(-b.profit), a: age(b.age) });
+  const L = [[S.animal === 'frango' ? 's_weight' : 's_eggkg', k === 'duzia' ? `${num(b.made, 0)} ${t('eggs')}` : `${num(b.made, 2)} kg`], ['s_feed', `${num(b.feed, 2)} kg`], ['s_conv', Number.isFinite(r.conversion) ? num(r.conversion, 2) + (k === 'duzia' ? ' ' + t('kgdz') : '') : ''], ['s_mort', num(b.mort, 1) + '%'], ['s_unit_' + k, Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''], ['s_fc', money(r.feedCost, 2)], ['s_alive', num(b.alive)], ['s_bird', money(r.perBird, 2)]].filter(q => q[1]);
+  const W = Math.max(300, Math.floor(box.clientWidth)), H = W < 560 ? 320 : 400, vals = r.days.flatMap(d => [d.revenue, d.cost]);
+  const c = moneyChart({ days: r.days, best: b, W, H, left: left([Math.max(...vals), Math.max(...vals) / 3], short), num: short, xName: t(hens() ? 'age_w' : 'age_d'), t: { revenue: t('revenue'), cost: t('cost') }, mark: [`${t(good ? 'profit' : 'loss')} ${money(Math.abs(b.profit))}`, age(b.age)], label: `${t('h_money')}. ${t('head', { a: age(b.age), p: money(b.profit) })}` });
+  const key2 = (cls, n) => `<li><svg viewBox="0 0 28 10" aria-hidden="true"><path class="${cls}" d="M2 5h24"/></svg>${n}</li>`;
+  const head = good ? t('head', { a: age(b.age), p: money(b.profit) }) : t('headloss'); $('#now').textContent = head;
+  box.innerHTML = `<h1>${head}</h1><p class="under">${esc(name(at()))}. ${under}</p>${notes.map(n => `<p class="warn">${n}</p>`).join('')}
+    <dl class="stats">${L.map(([n, v]) => `<div><dt>${t(n)}</dt><dd>${v}</dd></div>`).join('')}</dl><h2>${t('h_money')} (${CUR()})</h2><p class="small">${t('moneyd')}</p>${W < 560 ? `<ul class="legend">${key2('l-rev', t('revenue'))}${key2('l-cost', t('cost'))}</ul>` : ''}${plot('p-money', c.svg)}`;
+  hover('p-money', c.s, r.days.length, n => { const d = r.days[n - 1]; return `<dl><dt>${t('revenue')}</dt><dd>${money(d.revenue)}</dd><dt>${t('cost')}</dt><dd>${money(d.cost)}</dd><dt>${t(d.profit < 0 ? 'loss' : 'profit')}</dt><dd><b>${money(Math.abs(d.profit))}</b></dd></dl>`; }, n => [r.days[n - 1].revenue, r.days[n - 1].cost]);
+}
+function drawCompare() {
+  const box = $('#compare'), k = key(), wide = matchMedia('(min-width: 1241px)').matches, W = Math.max(300, Math.floor(wide ? (box.clientWidth - 40) / 2 : box.clientWidth)), vals = R.flatMap(r => r.days.map(d => d.profit));
+  const c = profitChart({ series: R.map((r, i) => ({ days: r.days, best: r.best, on: i === at(), dash: DASH[i] })), W, H: 300, left: left([Math.max(...vals), Math.min(0, ...vals), Math.max(...vals) / 3], short), num: short, xName: t(hens() ? 'age_w' : 'age_d'), label: `${t('h_cmp')}. ${R.map((r, i) => `${name(i)}: ${age(r.best.age)}, ${money(r.best.profit)}`).join('; ')}` });
+  box.innerHTML = `<h2>${t('h_cmp')}</h2><p class="small">${t('cmpd')}</p><div class="two">${plot('p-cmp', c.svg)}<div class="scroll"><table class="t cmp"><thead><tr><th class="l" scope="col">${t('scenario')}</th><th scope="col">${t('bestage')}</th><th scope="col">${t('profit')}</th><th scope="col">${t('s_bird')}</th><th scope="col" class="opt">${t('s_unit_' + k)}</th></tr></thead><tbody>${R.map((r, i) => `<tr data-sc="${i}" aria-selected="${i === at()}"><td class="l"><button type="button" class="pick" data-sc="${i}" aria-pressed="${i === at()}"><svg viewBox="0 0 28 10" aria-hidden="true"><path class="l-sc${i === at() ? ' on' : ''}" stroke-dasharray="${DASH[i]}" d="M2 5h24"/></svg>${i + 1}. ${esc(name(i))}</button></td><td>${age(r.best.age)}</td><td class="${r.best.profit < 0 ? 'neg' : ''}">${money(r.best.profit)}</td><td>${money(r.perBird, 2)}</td><td class="opt">${Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
+  hover('p-cmp', c.s, Math.max(...R.map(r => r.days.length)), n => `<dl>${R.map((r, i) => r.days[n - 1] ? `<dt>${i + 1}. ${esc(name(i))}</dt><dd>${money(r.days[n - 1].profit)}</dd>` : '').join('')}</dl>`, n => R.map(r => r.days[n - 1]?.profit).filter(v => v !== undefined));
+}
+function drawDays() {
+  const r = R[at()], b = r.best, k = key(), from = Math.max(1, Math.min(b.age - 5, r.end - 10)), D = S.all ? r.days : r.days.filter(d => d.age >= from && d.age <= from + 10);
+  $('#days').innerHTML = `<h2>${t('h_days')} (${CUR()})</h2><p class="small">${esc(name(at()))}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('h_days')}"><table class="t"><thead><tr><th class="l" scope="col">${t(hens() ? 'c_age_w' : 'c_age_d')}</th><th class="opt" scope="col">${t('alive')}</th><th class="opt" scope="col">${t(k === 'frango' ? 'c_w' : k === 'kg' ? 'c_ekg' : 'c_en')}</th><th class="opt" scope="col">${t('c_f')}</th><th scope="col">${t('revenue')}</th><th scope="col">${t('cost')}</th><th scope="col">${t('profit')}</th><th scope="col">${t('diff')}</th></tr></thead><tbody>${D.map(d => `<tr${d === b ? ' class="top"' : ''}><th class="l" scope="row">${d.age}</th><td class="opt">${num(d.alive)}</td><td class="opt">${num(d.made, k === 'duzia' ? 1 : 3)}</td><td class="opt">${num(d.feed, 3)}</td><td>${num(d.revenue)}</td><td>${num(d.cost)}</td><td class="${d.profit < 0 ? 'neg' : ''}">${num(d.profit)}</td><td>${d === b ? '' : num(d.profit - b.profit)}</td></tr>`).join('')}</tbody></table></div>${r.days.length > 11 ? `<button type="button" class="link" id="all" aria-expanded="${S.all}">${t(S.all ? 'showfew' : 'showall')}</button>` : ''}`;
+}
+
+/* flock data */
+const colName = j => t(j === 0 ? (hens() ? 'c_age_w' : 'c_age_d') : j === 1 ? (key() === 'frango' ? 'c_w' : key() === 'kg' ? 'c_ekg' : 'c_en') : j === 2 ? 'c_f' : 'c_m');
+function drawFlock() {
+  const r = R[at()], box = $('#flock'), W = box.clientWidth, one = matchMedia('(max-width: 940px)').matches, w = Math.max(230, Math.floor(one ? W : (W - 48) / 3)), heads = [key() === 'frango' ? 'h_w' : key() === 'kg' ? 'h_ekg' : 'h_en', 'h_f', 'h_m'];
+  const r2 = v => num(v, v > .9999 ? 6 : 4), sci = v => { const [m, e] = v.toExponential(4).split('e'); return Math.abs(v) >= 1e6 || (v && Math.abs(v) < 1e-3) ? `${num(+m, 4)} × 10<sup>${String(+e).replace('-', '−')}</sup>` : num(v, 4); };
+  const fits = `<div class="fits">${C.map((c, j) => { const q = r.c[c]; return `<figure><h3>${t(heads[j])}</h3><p class="small">${t('curve', { n: q.model, r: r2(q.best.r2) })}${q.best.dips ? '. ' + t('noise') : ''}</p>${plot('p-' + c, fitChart({ points: r.c.pts[j], f: x => value(q.best, x), W: w, H: 220, end: r.end, num: v => num(v, 3, 0), xName: t(hens() ? 'age_w' : 'age_d'), label: `${t(heads[j])}. ${t('curve', { n: q.model, r: r2(q.best.r2) })}` }))}</figure>`; }).join('')}</div>`;
+  const coef = `<details class="coef"${$('#flock details')?.open ? ' open' : ''}><summary>${t('coef')}</summary><p class="small">${t('coefd')}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('coef')}"><table class="t"><thead><tr><th class="l" scope="col">${t('series')}</th><th class="l" scope="col">${t('model')}</th><th scope="col">R²</th>${[...'abcdfgh'].map(z => `<th scope="col">${z}</th>`).join('')}</tr></thead><tbody>${C.flatMap((c, j) => r.c[c].all.map((q, m) => q && `<tr${m + 1 === r.c[c].model ? ' aria-selected="true"' : ''}><th class="l" scope="row">${t(heads[j])}</th><td class="l">NT${m + 1}</td><td>${r2(q.r2)}</td>${Array.from({ length: 7 }, (_, z) => { const p = toSheet(q); return `<td>${p[z] === undefined ? '' : sci(p[z])}</td>`; }).join('')}</tr>`).filter(Boolean)).join('')}</tbody></table></div></details>`;
+  if (!$('#fl-view')) box.innerHTML = '<h2 id="fl-h"></h2><p class="small" id="fl-d"></p><div class="row" id="fl-b"></div><div class="edit" id="fl-e"></div><div id="fl-view"></div>';
+  $('#fl-h').textContent = t('h_data'); $('#fl-d').textContent = r.s.own ? t('dataown') : t(hens() ? 'datad_h' : 'datad'); $('#fl-view').innerHTML = fits + coef;
+  $('#fl-b').innerHTML = `<button type="button" class="btn ghost" id="edit" aria-expanded="${S.open}" aria-controls="fl-e">${t(S.open ? 'close' : 'edit')}</button>`;
+  if (!S.open) $('#fl-e').innerHTML = ''; else if (!$('#rows')) drawEdit();
+}
+const cellRow = (r, i) => `<tr>${[0, 1, 2, 3].map(j => `<td><input inputmode="decimal" autocomplete="off" data-r="${i}" data-c="${j}" aria-label="${colName(j)}, ${t('row')} ${i + 1}" value="${esc(r[j])}"${r[j].trim() && !Number.isFinite(number(r[j])) ? ' aria-invalid="true"' : ''}></td>`).join('')}</tr>`;
+function drawEdit() {
+  cur().draft ??= cur().rows.map(r => r.map(v => v === null ? '' : field(v))); pad();
+  $('#fl-e').innerHTML = `<p class="small">${t('paste')}</p><div class="grid-wrap"><table class="grid"><thead><tr>${[0, 1, 2, 3].map(j => `<th scope="col">${colName(j)}</th>`).join('')}</tr></thead><tbody id="rows">${cur().draft.map(cellRow).join('')}</tbody></table></div><p class="hint" id="fl-s" role="status"></p><div class="row"><button type="button" class="link" id="clear">${t('clear')}</button></div>`;
+  status();
+}
+const pad = () => { while (cur().draft.length < 12 || (cur().draft.length < MAXROWS && cur().draft.at(-1).some(c => c.trim()))) cur().draft.push(['', '', '', '']); };
+function readDraft() {
+    let bad = false; const seen = new Map(), neg = v => { const n = number(v); if (!v.trim()) return null; if (!fin(n, 0, 1e6)) { bad = true; return null; } return n; };
+    for (const r of cur().draft) { const a = neg(r[0]); if (a === null) { if (r.some(c => c.trim())) bad = true; continue; } if (a > MAXAGE) { bad = true; continue; } seen.set(a, [a, ...COLS.map(j => neg(r[j]))]); }
+    const rows = [...seen.values()].sort((a, b) => a[0] - b[0]), n = COLS.map(j => points(rows, j).length);
+    return { rows, n, bad, ok: enough(rows) };
+}
+function status({ rows, n, bad, ok } = readDraft()) {
+  $('#fl-s').textContent = (ok ? t('used', { n: rows.length }) : t('need', { n: COLS.map((j, i) => `${colName(j)} ${n[i]}`).join(', ') })) + (bad ? ' ' + t('badcells') : '');
+}
+let timer;
+function edited() { // a change of scenario within the delay must not send these rows to another one
+  const s = cur(); clearTimeout(timer);
+  timer = setTimeout(() => { if (cur() !== s || !S.open) return; const d = readDraft(); if (d.ok) { s.rows = d.rows; s.own = true; keep(); drawResults(); } status(d); }, 350);
+}
+
+/* saving */
+function csv() {
+  const k = key(), pt = S.lang !== 'en', sep = pt ? ';' : ',', f = v => typeof v === 'number' ? (pt ? String(+v.toPrecision(12)).replace('.', ',') : String(+v.toPrecision(12))) : /[";,\n]/.test(v) || /^[=+@-]/.test(v) ? `"${(/^[=+@-]/.test(v) ? "'" : '') + v.replace(/"/g, '""')}"` : v;
+  const head = [t('scenario'), t(hens() ? 'age_w' : 'age_d'), t('alive'), colName(1), colName(2), colName(3), ...['revenue', 'cost', 'profit'].map(q => `${t(q)} (${CUR()})`)], rows = R.flatMap((r, i) => r.days.map(d => [`${i + 1}. ${name(i)}`, d.age, d.alive, d.made, d.feed, d.mort, d.revenue, d.cost, d.profit]));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(r => r.map(f).join(sep)).join('\r\n')], { type: 'text/csv' })); a.download = `ppo-${k === 'frango' ? k : 'poedeiras-' + k}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
+}
+let tt; function toast(msg, undo) { const b = $('#toast'); b.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button type="button">${t('undo')}</button>` : ''}`; if (undo) b.querySelector('button').onclick = () => { undo(); b.classList.remove('on'); }; b.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => b.classList.remove('on'), undo ? 8000 : 4000); }
+async function share() { const u = url(); u.hash = 'd=' + encode(pack()); try { await navigator.clipboard.writeText(u.href); toast(t('copied')); } catch { history.replaceState(null, '', u); toast(t('linkhere')); } }
+
+/* page */
+function render() {
+  document.documentElement.lang = ['pt-BR', 'en', 'es'][li()]; document.title = t('title'); $('#a11y').href = `acessibilidade.html#${S.lang}`;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => e.setAttribute('aria-label', t(e.dataset.l)));
+  document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === S.lang)); document.querySelectorAll('[data-animal]').forEach(b => b.setAttribute('aria-pressed', b.dataset.animal === S.animal));
+  $('#menu').innerHTML = ['csv', 'print', 'link'].map(k => `<button type="button" data-save="${k}"><b>${t(k)}</b><span>${t(k + 'd')}</span></button>`).join('');
+  $('#flock').innerHTML = ''; history.replaceState(null, '', url()); keep(); drawInputs(); drawResults();
+}
+const refocus = (fn, sel) => { fn(); $(sel)?.focus(); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('button, tr[data-sc]'); if (!b) return; const d = b.dataset, s = cur();
+  if (d.lang) { S.lang = d.lang; try { localStorage.setItem('ppo-lang', S.lang); } catch { /* not kept */ } render(); }
+  else if (d.animal) { S.animal = d.animal; S.all = false; S.open = false; render(); }
+  else if (d.unit) refocus(() => { S.unit = d.unit; S.open = false; render(); }, `[data-unit="${d.unit}"]`);
+  else if (d.sc !== undefined) refocus(() => { S.sel[key()] = +d.sc; S.open = false; render(); }, b.closest('#compare') ? `.pick[data-sc="${d.sc}"]` : `.seg [data-sc="${d.sc}"]`);
+  else if (d.save) { $('#menu').hidePopover(); ({ csv, print: () => window.print(), link: share })[d.save](); }
+  else if (d.del) { s.phases.splice(+d.del, 1); keep(); drawInputs(); drawResults(); $(`[data-ph="${Math.min(+d.del, s.phases.length - 1)}"]`).focus(); }
+  else if (b.id === 'addph') { const [a, p] = s.phases.at(-1); s.phases.push([Math.min(MAXAGE, a + 7), p, null]); keep(); drawInputs(); drawResults(); $(`[data-ph="${s.phases.length - 1}"]`).focus(); }
+  else if (b.id === 'copyall') { const L = S.sc[key()], before = structuredClone(L), k = key(); L.forEach(q => { if (q !== s) { q.price = s.price; q.birds = s.birds; q.op = s.op; q.phases = s.phases.map(p => [...p]); } }); keep(); drawResults(); toast(t('copydone'), () => { S.sc[k] = before.map((q, i) => ({ ...q, rows: L[i].rows })); render(); }); }
+  else if (b.id === 'reset') { const k = key(), i = at(); S.sc[k][i] = example(k, i); S.open = false; render(); $('#reset').focus(); toast(t('resetdone'), () => { S.sc[k][i] = s; render(); }); }
+  else if (b.id === 'all') { S.all = !S.all; drawDays(); $('#all').focus(); }
+  else if (b.id === 'edit') { S.open = !S.open; drawFlock(); $('#edit').focus(); }
+  else if (b.id === 'clear') { const old = s.draft; s.draft = []; drawEdit(); edited(); $('#rows input').focus(); toast(t('cleared'), () => { s.draft = old; if (S.open && cur() === s) { drawEdit(); edited(); } }); }
+});
+document.addEventListener('input', e => {
+  const el = e.target; if (el.dataset.r === undefined) { if (el.closest('#inputs')) typed(el); return; }
+  $('#toast').classList.remove('on'); const i = +el.dataset.r; cur().draft[i][+el.dataset.c] = el.value; if (el.value.trim() && !Number.isFinite(number(el.value))) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+  const n = cur().draft.length; pad(); if (cur().draft.length > n) $('#rows').insertAdjacentHTML('beforeend', cur().draft.slice(n).map((r, k) => cellRow(r, n + k)).join('')); edited();
+});
+document.addEventListener('focusout', e => { if (e.target.id === 'birds' && !e.target.hasAttribute('aria-invalid')) e.target.value = num(cur().birds); if (e.target.id === 'name' && !e.target.value.trim()) e.target.value = name(at()); });
+document.addEventListener('paste', e => {
+  const el = e.target; if (el.dataset?.r === undefined) return; const g = cells(e.clipboardData.getData('text')); if (g.length === 1 && g[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
+  if (g.length > 1 && g[0].every(c => !Number.isFinite(number(c)))) g.shift(); const r0 = +el.dataset.r, c0 = +el.dataset.c;
+  if (r0 === 0 && c0 === 0 && g.length > 1) cur().draft = []; // a flock pasted from its first age replaces the table, so nothing of the old one is left below it
+  g.forEach((r, i) => { if (r0 + i >= MAXROWS) return; cur().draft[r0 + i] ??= ['', '', '', '']; r.forEach((c, j) => { if (c0 + j < 4) cur().draft[r0 + i][c0 + j] = c; }); }); drawEdit(); $(`[data-r="${r0}"][data-c="${c0}"]`).focus(); edited();
+});
+document.addEventListener('keydown', e => { const el = e.target; if (el.dataset?.r === undefined || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); $(`[data-r="${+el.dataset.r + (e.key === 'ArrowUp' ? -1 : 1)}"][data-c="${el.dataset.c}"]`)?.focus(); });
+document.addEventListener('pointerdown', e => document.querySelectorAll('.tip.on').forEach(q => { const p = q.parentElement; if (!p.contains(e.target)) { q.classList.remove('on'); p.querySelector('.cross').innerHTML = ''; } }));
+$('#inputs').addEventListener('submit', e => e.preventDefault());
+let width = innerWidth, rz; addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(rz); rz = setTimeout(() => { drawAnswer(); drawCompare(); drawFlock(); }, 120); });
+
+const q = new URLSearchParams(location.search);
+try { unpack(JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing kept, or unreadable */ }
+if (location.hash.startsWith('#d=')) try { unpack(decode(location.hash.slice(3))); } catch { /* damaged link: the page opens with what it had */ }
+else if (q.get('a')) { S.animal = q.get('a') === 'poedeiras' ? 'poedeiras' : 'frango'; if (DATA[q.get('u')] && q.get('u') !== 'frango') S.unit = q.get('u'); }
+let saved; try { saved = localStorage.getItem('ppo-lang'); } catch { /* not kept */ }
+S.lang = [q.get('lang'), saved].find(l => LANGS.includes(l)) ?? 'pt';
+render();

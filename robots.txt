@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ppo-otimizacao.github.io/sitemap.xml

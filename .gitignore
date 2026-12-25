@@ -1,0 +1,7 @@
+PRODUCT.md
+DESIGN.md
+.impeccable/
+.hallmark/
+.DS_Store
+tests/
+package.json

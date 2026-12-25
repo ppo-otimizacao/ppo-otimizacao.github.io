@@ -1,0 +1,18 @@
+# PPO
+
+> Free web app that finds the most profitable age of a broiler or laying hen flock (Portuguese, English, Spanish). Web version of the PPO workbooks (Programa Prático de Otimização), by Manoel Garcia Neto (FMVA Araçatuba, Unesp, Brazil). For growers and technicians.
+
+- Broilers sold by live weight; laying hens with eggs sold by kg or by the dozen.
+- Inputs: selling price, birds housed, operating cost, feed price for each phase, and the flock's own weight or eggs, feed intake and mortality.
+- Narushin-Takma curves describe weight or eggs, feed intake and mortality at each age.
+- Results: age of highest profit, revenue, cost and profit at each age, comparison of three scenarios.
+- Output: table for Excel, printable report, link with the data.
+- The example prices and flocks are illustrative. The result supports the decision and does not replace a technical assessment.
+- All computing happens in the browser. The data are not sent anywhere.
+
+## Pages
+
+- [Português, frangos](https://ppo-otimizacao.github.io/?lang=pt)
+- [Português, poedeiras](https://ppo-otimizacao.github.io/?lang=pt&a=poedeiras&u=kg)
+- [English](https://ppo-otimizacao.github.io/?lang=en)
+- [Español](https://ppo-otimizacao.github.io/?lang=es)
