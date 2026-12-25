@@ -1,10 +1,12 @@
 # PPO
 
-Versão para a internet das planilhas PPO (Programa Prático de Otimização), de Manoel Garcia Neto (FMVA Araçatuba, Unesp). Calcula a idade de maior lucro de um lote de frangos de corte ou de poedeiras (ovos vendidos por kg ou por dúzia) e compara de três a dez cenários. Em português, inglês e espanhol.
+Versão para a internet das planilhas PPO (Programa Prático de Otimização), de Manoel Garcia Neto (FMVA Araçatuba, Unesp). Calcula a idade de maior lucro de frangos de corte, poedeiras (ovos vendidos por kg ou por dúzia), suínos e bovinos de corte e de leite e compara de três a dez cenários. Em português, inglês e espanhol.
 
 Site: https://ppo-otimizacao.github.io/
 
 HTML, CSS e JavaScript, sem dependências. Os cálculos são feitos no navegador e os dados não são enviados.
+
+Suínos e bovinos seguem o mesmo método, com dados publicados, e não fazem parte das planilhas originais. Os exemplos são gerados por `node tools/animais.mjs`, que traz as fontes.
 
 Para abrir no computador:
 

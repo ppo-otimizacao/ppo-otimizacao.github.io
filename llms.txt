@@ -1,10 +1,11 @@
 # PPO
 
-> Free web app that finds the most profitable age of a broiler or laying hen flock (Portuguese, English, Spanish). Web version of the PPO workbooks (Programa Prático de Otimização), by Manoel Garcia Neto (FMVA Araçatuba, Unesp, Brazil). For growers and technicians.
+> Free web app that finds the most profitable age of broilers, laying hens, pigs, beef cattle and dairy cows (Portuguese, English, Spanish). Web version of the PPO workbooks (Programa Prático de Otimização), by Manoel Garcia Neto (FMVA Araçatuba, Unesp, Brazil). For growers and technicians.
 
-- Broilers sold by live weight; laying hens with eggs sold by kg or by the dozen.
-- Inputs: selling price, birds housed, operating cost, feed price for each phase, and the flock's own weight or eggs, feed intake and mortality.
-- Narushin-Takma curves describe weight or eggs, feed intake and mortality at each age.
+- Broilers sold by live weight; laying hens with eggs sold by kg or by the dozen; growing-finishing pigs; feedlot beef cattle sold by arroba (15 kg of carcass); dairy cows by week of lactation.
+- Pigs and cattle follow the same method with published data (Rostagno et al. 2024; BR-CORTE 2023; Evangelista et al. 2024; NRC 2001) and are not part of the original workbooks.
+- Inputs: selling price, birds housed, operating cost, feed price for each phase, and the user's own weight, eggs or milk, feed intake and mortality; for pigs and beef cattle, also the purchase of the animal, and the dressing percentage for beef.
+- Narushin-Takma curves describe weight, eggs or milk, feed intake and mortality at each age.
 - Results: age of highest profit, revenue, cost and profit at each age, comparison of three to ten scenarios.
 - Output: table for Excel, printable report, link with the data.
 - The example prices and flocks are illustrative. The result supports the decision and does not replace a technical assessment.
@@ -14,5 +15,8 @@
 
 - [Português, frangos](https://ppo-otimizacao.github.io/?lang=pt)
 - [Português, poedeiras](https://ppo-otimizacao.github.io/?lang=pt&a=poedeiras&u=kg)
+- [Português, suínos](https://ppo-otimizacao.github.io/?lang=pt&a=suinos)
+- [Português, bovinos de corte](https://ppo-otimizacao.github.io/?lang=pt&a=corte)
+- [Português, bovinos de leite](https://ppo-otimizacao.github.io/?lang=pt&a=leite)
 - [English](https://ppo-otimizacao.github.io/?lang=en)
 - [Español](https://ppo-otimizacao.github.io/?lang=es)
