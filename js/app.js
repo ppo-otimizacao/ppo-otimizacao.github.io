@@ -2,7 +2,7 @@ import { DATA as BOOK } from './data.js';
 import { MORE } from './animais.js';
 import { T, OWN, LANGS, NAMES, PHASES } from './text.js';
 import { esc, moneyChart, profitChart, fitChart } from './chart.js';
-import { number, whole, cells } from './parse.js';
+import { number as parse, rewrite, pasted, whole, cells } from './parse.js';
 import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
 import { simulate } from '../engine/ppo.js';
 
@@ -13,6 +13,7 @@ const S = { lang: 'pt', animal: 'frango', unit: 'kg', cattle: 'corte', sel: { fr
 const ANIMALS = ['frango', 'poedeiras', 'suinos', 'bovinos'], key = () => S.animal === 'poedeiras' ? S.unit : S.animal === 'bovinos' ? S.cattle : S.animal, at = () => S.sel[key()], cur = () => S.sc[key()][at()], hens = () => S.animal === 'poedeiras', weekly = () => hens() || key() === 'leite', eggs = () => key() === 'kg' ? 'ekg' : key() === 'duzia' ? 'en' : 'w';
 const li = () => LANGS.indexOf(S.lang), loc = () => ['pt-BR', 'en-US', 'es'][li()], CUR = () => S.lang === 'pt' ? 'R$' : '$';
 const t = (k, o = {}) => (OWN[key()]?.[k] ?? T[k])[li()].replace('{c}', CUR()).replace(/\{(\w+)\}/g, (_, n) => o[n]);
+const en = () => S.lang === 'en', number = s => parse(s, en());
 const formats = {}, format = (k, o) => formats[loc() + k] ??= new Intl.NumberFormat(loc(), o); // building a number format is slow and the tables show hundreds of numbers: keep each one
 const num = (v, d = 0, min = d) => format(`${min}-${d}`, { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' }).format(v).replace('-', '−');
 const money = (v, d = 0) => (v < 0 && Math.abs(v) >= .5 * 10 ** -d ? '−' : '') + CUR() + (S.lang === 'pt' ? '\u00a0' : '') + num(Math.abs(v), d);
@@ -186,7 +187,9 @@ function render() {
 const refocus = (fn, sel) => { fn(); $(sel)?.focus(); };
 document.addEventListener('click', e => {
   const b = e.target.closest('button, tr[data-sc]'); if (!b) return; const d = b.dataset, s = cur();
-  if (d.lang) { S.lang = d.lang; try { localStorage.setItem('ppo-lang', S.lang); } catch { /* not kept */ } render(); }
+  if (d.lang) { const was = en(); S.lang = d.lang; $('#toast').classList.remove('on'); // its Undo would bring back rows written for the other language
+    for (const q of Object.values(S.sc).flat()) q.draft = q.draft?.map(r => r.map(c => rewrite(c, was, en()))); // the numbers already in the table change their decimal mark too
+    try { localStorage.setItem('ppo-lang', S.lang); } catch { /* not kept */ } render(); }
   else if (d.animal) { S.animal = d.animal; S.all = false; S.open = false; render(); }
   else if (d.unit) refocus(() => { S.unit = d.unit; S.open = false; render(); }, `[data-unit="${d.unit}"]`);
   else if (d.cattle) refocus(() => { S.cattle = d.cattle; S.all = false; S.open = false; render(); }, `[data-cattle="${d.cattle}"]`);
@@ -209,7 +212,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('focusout', e => { if (e.target.id === 'birds' && !e.target.hasAttribute('aria-invalid')) e.target.value = num(cur().birds); if (e.target.id === 'name' && !e.target.value.trim()) e.target.value = name(at()); });
 document.addEventListener('paste', e => {
-  const el = e.target; if (el.dataset?.r === undefined) return; const g = cells(e.clipboardData.getData('text')); if (g.length === 1 && g[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
+  const el = e.target; if (el.dataset?.r === undefined) return; const g = pasted(cells(e.clipboardData.getData('text')), en()); if (g.length === 1 && g[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
   if (g.length > 1 && g[0].every(c => !Number.isFinite(number(c)))) g.shift(); const r0 = +el.dataset.r, c0 = +el.dataset.c;
   if (r0 === 0 && c0 === 0 && g.length > 1) cur().draft = []; // a flock pasted from its first age replaces the table, so nothing of the old one is left below it
   g.forEach((r, i) => { if (r0 + i >= MAXROWS) return; cur().draft[r0 + i] ??= ['', '', '', '']; r.forEach((c, j) => { if (c0 + j < 4) cur().draft[r0 + i][c0 + j] = c; }); }); drawEdit(); $(`[data-r="${r0}"][data-c="${c0}"]`).focus(); edited();
