@@ -219,6 +219,9 @@ document.addEventListener('pointerdown', e => document.querySelectorAll('.tip.on
 $('#inputs').addEventListener('submit', e => e.preventDefault());
 let width = innerWidth, rz; addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(rz); rz = setTimeout(() => { drawAnswer(); drawCompare(); drawFlock(); }, 120); });
 
+/* "Como usar": the step-by-step guide, loaded when asked for */
+$('#howto')?.addEventListener('click', () => import('./guide.js').then(g => g.open(S.lang, key())));
+
 const q = new URLSearchParams(location.search);
 try { unpack(JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing kept, or unreadable */ }
 if (location.hash.startsWith('#d=')) try { unpack(decode(location.hash.slice(3))); } catch { /* damaged link: the page opens with what it had */ }

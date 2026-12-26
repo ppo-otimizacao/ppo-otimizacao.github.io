@@ -5,7 +5,7 @@ export const T = {
   sub: ['Programa Prático de Otimização', 'Practical Program for Optimization', 'Programa Práctico de Optimización'],
   skip: ['Ir para o resultado', 'Skip to the result', 'Ir al resultado'], animal: ['Animal', 'Animal', 'Animal'], language: ['Idioma', 'Language', 'Idioma'],
   frango: ['Frango', 'Broilers', 'Pollos'], poedeiras: ['Poedeiras', 'Layers', 'Ponedoras'], suinos: ['Suínos', 'Pigs', 'Cerdos'], bovinos: ['Bovinos', 'Cattle', 'Bovinos'], cattle: ['Produção', 'Production', 'Producción'], corte: ['Corte', 'Beef', 'Carne'], leite: ['Leite', 'Dairy', 'Leche'],
-  save: ['Salvar', 'Save', 'Guardar'],
+  howto: ['Como usar', 'How to use', 'Cómo usar'], save: ['Salvar', 'Save', 'Guardar'],
   csv: ['Tabela para Excel', 'Table for Excel', 'Tabla para Excel'], csvd: ['Todos os cenários, em todas as idades', 'All scenarios at every age', 'Todos los escenarios, en todas las edades'],
   print: ['Relatório para imprimir', 'Printed report', 'Informe para imprimir'], printd: ['Papel ou PDF', 'Paper or PDF', 'Papel o PDF'],
   link: ['Copiar link', 'Copy link', 'Copiar enlace'], linkd: ['Abre com os valores informados', 'Opens with the values entered', 'Se abre con los valores informados'],
