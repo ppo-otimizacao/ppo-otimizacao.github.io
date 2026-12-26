@@ -164,7 +164,7 @@ function status({ rows, n, bad, ok } = readDraft()) {
 let timer;
 function edited() { // a change of scenario within the delay must not send these rows to another one
   const s = cur(); clearTimeout(timer);
-  timer = setTimeout(() => { if (cur() !== s || !S.open) return; const d = readDraft(); if (d.ok) { s.rows = d.rows; s.own = true; keep(); drawResults(); } status(d); }, 350);
+  timer = setTimeout(() => { if (cur() !== s || !S.open) return; const d = readDraft(); if (d.ok) { s.rows = d.rows; s.own = true; keep(); drawResults(); } status(d); }, 200);
 }
 
 /* saving */
