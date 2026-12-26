@@ -13,18 +13,24 @@ const S = { lang: 'pt', animal: 'frango', unit: 'kg', cattle: 'corte', sel: { fr
 const ANIMALS = ['frango', 'poedeiras', 'suinos', 'bovinos'], key = () => S.animal === 'poedeiras' ? S.unit : S.animal === 'bovinos' ? S.cattle : S.animal, at = () => S.sel[key()], cur = () => S.sc[key()][at()], hens = () => S.animal === 'poedeiras', weekly = () => hens() || key() === 'leite', eggs = () => key() === 'kg' ? 'ekg' : key() === 'duzia' ? 'en' : 'w';
 const li = () => LANGS.indexOf(S.lang), loc = () => ['pt-BR', 'en-US', 'es'][li()], CUR = () => S.lang === 'pt' ? 'R$' : '$';
 const t = (k, o = {}) => (OWN[key()]?.[k] ?? T[k])[li()].replace('{c}', CUR()).replace(/\{(\w+)\}/g, (_, n) => o[n]);
-const num = (v, d = 0, min = d) => v.toLocaleString(loc(), { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' }).replace('-', '−');
+const formats = {}, format = (k, o) => formats[loc() + k] ??= new Intl.NumberFormat(loc(), o); // building a number format is slow and the tables show hundreds of numbers: keep each one
+const num = (v, d = 0, min = d) => format(`${min}-${d}`, { minimumFractionDigits: min, maximumFractionDigits: d, useGrouping: 'always' }).format(v).replace('-', '−');
 const money = (v, d = 0) => (v < 0 && Math.abs(v) >= .5 * 10 ** -d ? '−' : '') + CUR() + (S.lang === 'pt' ? '\u00a0' : '') + num(Math.abs(v), d);
-const short = v => (v < 0 ? '−' : '') + Math.abs(v).toLocaleString(loc(), { notation: 'compact', maximumFractionDigits: 2 });
+const short = v => (v < 0 ? '−' : '') + format('short', { notation: 'compact', maximumFractionDigits: 2 }).format(Math.abs(v));
 const age = n => `${n} ${t(weekly() ? (n === 1 ? 'week' : 'weeks') : (n === 1 ? 'day' : 'days'))}`, given = i => i < BASE.length ? NAMES[key()][i][li()] : t('newsc'), name = i => S.sc[key()][i].name.trim() || given(i);
-const field = (v, min = 0) => v.toLocaleString(loc(), { minimumFractionDigits: min, maximumFractionDigits: 10, useGrouping: false });
+const field = (v, min = 0) => format('field' + min, { minimumFractionDigits: min, maximumFractionDigits: 10, useGrouping: false }).format(v);
 
 /* calculation: the workbook's own curves for the example data, new ones for data the person entered */
-const cache = new WeakMap(), points = (rows, j) => rows.filter(r => r[j] !== null).map(r => [r[0], r[j]]).sort((a, b) => a[0] - b[0]);
+const cache = new WeakMap(), fitted = new Map(); // each series fitted so far: correcting one column does not fit the other two again
+function fitOnce(pts, last) {
+  const k = last + '|' + pts.join(); if (!fitted.has(k)) { if (fitted.size > 90) fitted.clear(); fitted.set(k, fitSeries(pts, last)); }
+  return fitted.get(k);
+}
+const points = (rows, j) => rows.filter(r => r[j] !== null).map(r => [r[0], r[j]]).sort((a, b) => a[0] - b[0]);
 function curves(k, i) {
   const s = S.sc[k][i]; if (cache.has(s.rows)) return cache.get(s.rows);
   const out = { pts: COLS.map(j => points(s.rows, j)) }; out.last = Math.floor(Math.min(...out.pts.map(p => p.at(-1)[0])));
-  C.forEach((c, j) => { out[c] = s.own ? fitSeries(out.pts[j], out.last) : choose(DATA[k][s.src].curves[c].map(fromSheet), out.pts[j]); });
+  C.forEach((c, j) => { out[c] = s.own ? fitOnce(out.pts[j], out.last) : choose(DATA[k][s.src].curves[c].map(fromSheet), out.pts[j]); });
   cache.set(s.rows, out); return out;
 }
 function result(k, i) {

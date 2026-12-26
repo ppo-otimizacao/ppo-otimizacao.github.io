@@ -25,10 +25,34 @@ function lsq(A, y) {
   const x = new Array(m); for (let j = m - 1; j >= 0; j--) { let t = b[j]; for (let k = j + 1; k < m; k++) t -= R[j][k] * x[k]; x[j] = t / R[j][j]; }
   return { sse: r.reduce((a, v) => a + v * v, 0), beta: x.map((v, j) => v / s[j]) };
 }
+// The sum of squares of lsq(A, y) alone, for the search, for the columns v³/q, v²/q, v/q and 1/q: the same operations in the
+// same order, so the same number to the last bit, on columns that are reused from one trial to the next.
+let cols = [], res = [];
+function trial(V, den, y) {
+  const n = V.length; if (res.length !== n) { cols = [0, 1, 2, 3].map(() => new Array(n).fill(0)); res = new Array(n).fill(0); }
+  const [a, b, c, e] = cols, r = res; let sse = 0;
+  for (let i = 0; i < n; i++) { const v = V[i], q = den(v); a[i] = v * v * v / q; b[i] = v * v / q; c[i] = v / q; e[i] = 1 / q; r[i] = y[i]; }
+  for (let j = 0; j < 4; j++) {
+    const v = cols[j], s = Math.hypot(...v); if (!(s > 1e-150) || !Number.isFinite(s)) return null;
+    for (let i = 0; i < n; i++) v[i] /= s;
+    if (j) { // each pass takes one column out of v and measures v against the next one
+      let u = a, d = 0; for (let i = 0; i < n; i++) d += u[i] * v[i];
+      for (let k = 1; k < 2 * j; k++) { const w = cols[k % j]; let t = 0; for (let i = 0; i < n; i++) { const z = v[i] - d * u[i]; v[i] = z; t += w[i] * z; } u = w; d = t; }
+      for (let i = 0; i < n; i++) v[i] -= d * u[i];
+    }
+    const q = Math.hypot(...v); if (!(q > 1e-10)) return null;
+    let d = 0; for (let i = 0; i < n; i++) { const z = v[i] / q; v[i] = z; d += z * r[i]; }
+    sse = 0; for (let i = 0; i < n; i++) { const z = r[i] - d * v[i]; r[i] = z; sse += z * z; }
+  }
+  return sse;
+}
 function nelderMead(f, x0, step, iters) {
-  const n = x0.length, S = [x0, ...x0.map((_, i) => x0.map((v, j) => i === j ? v + step : v))].map(x => [f(x), x]);
+  const n = x0.length, S = [x0, ...x0.map((_, i) => x0.map((v, j) => i === j ? v + step : v))].map(x => [f(x), x]); let mark = null, since = 0, span = 1;
   for (let it = 0; it < iters; it++) {
     S.sort((a, b) => a[0] - b[0]); if (S[n][0] - S[0][0] <= 1e-12 * S[0][0]) break;
+    // At the limit of the arithmetic the simplex goes round the same positions for ever. Each step depends only on the one before,
+    // so once a position comes back, the whole turns left to do are skipped: the answer is the one the last step would give.
+    since++; if (mark && S.every((v, i) => v === mark[i] || (v[0] === mark[i][0] && v[1].every((u, j) => Object.is(u, mark[i][1][j]))))) { iters = it + (iters - it) % since; mark = null; span = Infinity; if (it === iters) break; } else if (since >= span) { mark = S.slice(); since = 0; span *= 2; }
     const c = x0.map((_, j) => { let t = 0; for (let i = 0; i < n; i++) t += S[i][1][j]; return t / n; }), w = S[n][1];
     const at = k => { const x = c.map((v, j) => v + k * (w[j] - v)); return [f(x), x]; }, r = at(-1);
     if (r[0] < S[0][0]) { const e = at(-2); S[n] = e[0] < r[0] ? e : r; } else if (r[0] < S[n - 1][0]) S[n] = r;
@@ -39,14 +63,15 @@ function nelderMead(f, x0, step, iters) {
 const mul = (a, b) => { const o = new Array(a.length + b.length - 1).fill(0); a.forEach((p, i) => b.forEach((q, j) => { o[i + j] += p * q; })); return o; };
 const add = (a, b) => { const n = Math.max(a.length, b.length), g = (c, i) => c[i - (n - c.length)] ?? 0; return Array.from({ length: n }, (_, i) => g(a, i) + g(b, i)); };
 
+const GRID = Array.from({ length: 81 }, (_, i) => -1 + i / 40);
 // Fit one degree. Ages are mapped to v in [-1, 1] and the denominator is 1 + b1 v + b2 v² + b3 v³, kept positive over
 // the whole period, so the curve can never shoot to infinity between two points. The numerator is solved exactly for each b.
 function fitDegree(pts, k, hi) {
   if (pts.length < 5 + k) return null;
   const lo = Math.min(...pts.map(p => p[0])), top = Math.max(hi, ...pts.map(p => p[0])), mid = (lo + top) / 2, half = (top - lo) / 2, V = pts.map(p => (p[0] - mid) / half), Y = pts.map(p => p[1]);
   const den = (b, v) => { let q = 0; for (let i = k - 1; i >= 0; i--) q = (q + b[i]) * v; return 1 + q; };
-  const ok = b => { for (let i = 0; i <= 80; i++) if (!(den(b, -1 + i / 40) > .03)) return false; return true; }; // near zero the curve would jump at the first or last age
-  const solve = b => ok(b) ? lsq(V.map(v => { const q = den(b, v); return [v * v * v / q, v * v / q, v / q, 1 / q]; }), Y) : null, cost = b => solve(b)?.sse ?? 1e300;
+  const ok = b => { for (let i = 0; i <= 80; i++) if (!(den(b, GRID[i]) > .03)) return false; return true; }; // near zero the curve would jump at the first or last age
+  const solve = b => ok(b) ? lsq(V.map(v => { const q = den(b, v); return [v * v * v / q, v * v / q, v / q, 1 / q]; }), Y) : null, cost = b => (ok(b) ? trial(V, v => den(b, v), Y) : null) ?? 1e300;
   const starts = [new Array(k).fill(0)];
   let q = V.map(() => 1); // linearised fit, repeated with the previous denominator as weight
   for (let it = 0; it < 12; it++) {
