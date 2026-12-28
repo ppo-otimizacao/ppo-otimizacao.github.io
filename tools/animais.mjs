@@ -16,7 +16,7 @@ const PIGS = [
 const pigs = PIGS.map(L => L.map(([w, f], i) => [i * 7, w, r(f - L[0][1], 1), r(2 * i / 17, 3)]));
 
 /* beef */
-const BREED = { zebu: { I: [.8126, 1.0134, 517], C: [.6241, 1.0608, 433], intake: [-2.1948, .08338, 3.9328, .903], km: .1 }, cross: { I: [.7248, 1.0314, 560], intake: [-.6273, .06453, 3.871, .614], km: .073 } };
+const BREED = { zebu: { I: [.8126, 1.0134, 517], C: [.6241, 1.0608, 433], F: [.611, 1.0667, 402], intake: [-2.1948, .08338, 3.9328, .903], km: .1 }, cross: { I: [.7248, 1.0314, 560], C: [.6586, 1.0499, 482], intake: [-.6273, .06453, 3.871, .614], km: .073 } };
 export const intake = (b, w, g) => { const [i, j, k, l] = BREED[b].intake; return i + j * w ** .75 + k * g - l * g * g; };
 export function energy(b, s, w, g) { // metabolizable energy, Mcal/day
   const [a, c, mature] = BREED[b][s], empty = a * (.8915 * w ** 1.0151) ** c, gain = .963 * g ** 1.0151, el = .061 * (empty / mature * 517) ** .75 * gain ** 1.035;
@@ -30,11 +30,12 @@ export function feedlot(b, s, w, ME, days) {
 const beef = [['zebu', 'I'], ['zebu', 'C'], ['cross', 'I']].map(([b, s]) => feedlot(b, s, 380, 2.5, 154).filter(q => q[0] % 14 === 0).map(([d, w, f]) => [d, r(w, 1), r(f, 1), r(.5 * d / 154, 3)]));
 
 /* dairy, by parity: litres and dry matter added up at the end of each week */
-const dairy = [[15.13, 96, 32.58, 560], [20.97, 63, 40.82, 620], [21.37, 60, 43.36, 650]].map(([a, day, peak, kg]) => {
-  const b = Math.log(peak / a) / Math.log(day / Math.E), c = b / day, rows = [[0, 0, 0, 0]]; let milk = 0, feed = 0;
-  for (let d = 1; d <= 301; d++) { const y = a * d ** b * Math.exp(-c * d), fcm = .4 * y + 15 * y * .036; milk += y / 1.032; feed += (.372 * fcm + .0968 * kg ** .75) * (1 - Math.exp(-.192 * (d / 7 + 3.67))); if (d % 7 === 0) rows.push([d / 7, r(milk, 0), r(feed, 0), r(8 * d / 301, 2)]); }
+export function lactation({ a, b, day, kg, fat = .036 }) { // Wood's curve, y = a t^b e^(-ct), with the peak on that day; kg and fat of the cow
+  const c = b / day, rows = [[0, 0, 0, 0]]; let milk = 0, feed = 0;
+  for (let d = 1; d <= 301; d++) { const y = a * d ** b * Math.exp(-c * d), fcm = .4 * y + 15 * y * fat; milk += y / 1.032; feed += (.372 * fcm + .0968 * kg ** .75) * (1 - Math.exp(-.192 * (d / 7 + 3.67))); if (d % 7 === 0) rows.push([d / 7, r(milk, 0), r(feed, 0), r(8 * d / 301, 2)]); }
   return rows;
-});
+}
+const dairy = [[15.13, 96, 32.58, 560], [20.97, 63, 40.82, 620], [21.37, 60, 43.36, 650]].map(([a, day, peak, kg]) => lactation({ a, day, kg, b: Math.log(peak / a) / Math.log(day / Math.E) }));
 
 const S = {
   suinos: [pigs, { price: 7, birds: 1000, op: 20, buy: 310, phases: [[28, 1.95], [56, 1.85], [84, 1.75], [119, 1.7]] }],
