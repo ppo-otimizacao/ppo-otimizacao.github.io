@@ -1,4 +1,4 @@
-// Writes js/exemplos.js: the additional examples, added to the page on request (two for each program). Run: node tools/exemplos.mjs
+// Writes js/exemplos.js: the additional examples, the page's Example 2 (two for each program). Run: node tools/exemplos.mjs
 // They have no prices of their own, except the thesis's: the page gives them those of the other examples (js/precos.js). Illustrative, from no source: operating cost, mortality of pigs
 // and cattle, culling, cow weight and milk fat. The texts, with the link to each source, are in js/text.js (NAMES and NOTES).
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -49,4 +49,4 @@ const leite = [lactation({ a: 13.9, b: Math.log(16.8 / 13.9) / Math.log(41 / Mat
 
 const curves = rows => Object.fromEntries(['w', 'f', 'm'].map((q, j) => { const p = rows.filter(x => x[j + 1] !== null).map(x => [x[0], x[j + 1]]); return [q, fitSeries(p, rows.at(-1)[0]).all.map(c => toSheet(c).map(v => +v.toPrecision(12)))]; }));
 const EXTRA = Object.fromEntries(Object.entries({ frango, kg: hens(1), duzia: hens(2), suinos, corte, leite }).map(([k, L]) => [k, L.map(s => ({ ...s, curves: s.curves ?? curves(s.rows) }))]));
-writeFileSync(new URL('../js/exemplos.js', import.meta.url), `// Written by tools/exemplos.mjs, where the sources are. Two more examples for each program, added on request. Same shape as data.js; those without prices take the ones of the first examples.\nexport const EXTRA = ${JSON.stringify(EXTRA)};\n`);
+writeFileSync(new URL('../js/exemplos.js', import.meta.url), `// Written by tools/exemplos.mjs, where the sources are. Two more examples for each program, the page's Example 2. Same shape as data.js; those without prices take the ones of the first examples.\nexport const EXTRA = ${JSON.stringify(EXTRA)};\n`);
