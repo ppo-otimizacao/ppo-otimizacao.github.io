@@ -4,13 +4,13 @@ import { priced, untouched, SLAUGHTER } from './precos.js';
 import { STATES, REGIONS, load, region, changes, days } from './mercado.js';
 import { T, OWN, LANGS, NAMES, PHASES } from './text.js';
 import { esc, moneyChart, profitChart, fitChart } from './chart.js';
-import { number as parse, rewrite, pasted, whole, cells } from './parse.js';
+import { number as parse, rewrite, pasted, whole, cells, arrange } from './parse.js';
 import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
 import { simulate } from '../engine/ppo.js';
 import { STRAINS, CUTS, cutsAt, weightRange } from '../engine/cortes.js';
 
 const OLD = { ...BOOK, ...MORE }, DATA = Object.fromEntries(Object.entries(OLD).map(([k, L]) => [k, L.map((s, i) => priced(k, i, s))])); // the workbooks' birds and the animals added after them, at the prices of precos.js
-const $ = s => document.querySelector(s), KEY = 'ppo-1', MAXAGE = 200, MAXROWS = 400, COLS = [1, 2, 3], C = ['w', 'f', 'm'], DASH = ['', '9 6', '2 6', '14 5 2 5', '5 4', '14 4 2 4 2 4'], BASE = [0, 1, 2], MAXSC = 20; // the workbook's three scenarios always stay; more can be added after them
+const $ = s => document.querySelector(s), KEY = 'ppo-1', MAXAGE = 200, MAXROWS = 1000, MAXREP = 30, COLS = [1, 2, 3], C = ['w', 'f', 'm'], DASH = ['', '9 6', '2 6', '14 5 2 5', '5 4', '14 4 2 4 2 4'], BASE = [0, 1, 2], MAXSC = 20; // the workbook's three scenarios always stay; more can be added after them
 // Broilers sold live, as carcass or in cuts (engine/cortes.js, the yields of PPFR). A scenario holds the basis of the price, the strain, the flock (1 males,
 // 2 females, 3 as hatched: the workbook's three scenarios are females, males and as hatched) and the price of the carcass and of each cut.
 // The first prices keep, over the live price entered, the ratios of the São Paulo wholesale market in December 2026 (R$/kg, the example of PPFR,
@@ -42,20 +42,29 @@ const workOf = (s, kg) => division(s, kg).carcass / 1000 * s.sale['x_' + s.basis
 /* calculation: the workbook's own curves for the example data, new ones for data the person entered */
 const cache = new WeakMap(), fitted = new Map(); // each series fitted so far: correcting one column does not fit the other two again
 function fitOnce(pts, last) {
-  const k = last + '|' + pts.join(); if (!fitted.has(k)) { if (fitted.size > 90) fitted.clear(); fitted.set(k, fitSeries(pts, last)); }
+  const k = last + '|' + pts.join(); if (!fitted.has(k)) { if (fitted.size > 2000) fitted.clear(); fitted.set(k, fitSeries(pts, last)); }
   return fitted.get(k);
 }
-const points = (rows, j) => rows.filter(r => r[j] !== null).map(r => [r[0], r[j]]).sort((a, b) => a[0] - b[0]);
+// Repeated data. A row is [age, weight, feed, mortality, weight, feed, mortality...], three columns for each repetition: a box, pen or animal followed over
+// time (longitudinal). An age in more than one row holds other animals (cross-sectional). The curve of the flock takes every value.
+const points = (rows, j, i) => rows.flatMap(r => { const v = []; for (let c = i === undefined ? j : j + 3 * i; c < r.length; c += 3) { if (r[c] !== null) v.push([r[0], r[c]]); if (i !== undefined) break; } return v; }).sort((a, b) => a[0] - b[0]);
+const ages = pts => new Set(pts.map(p => p[0])).size, repsOf = rows => ((rows[0]?.length ?? 4) - 1) / 3;
+const complete = rows => { const n = repsOf(rows); return n < 2 ? [] : Array.from({ length: n }, (_, i) => i).filter(i => COLS.every(j => ages(points(rows, j, i)) >= 6)); }; // those with a curve and a profit of their own
+const means = pts => { const m = new Map(); for (const [a, v] of pts) { const q = m.get(a) ?? [0, 0]; m.set(a, [q[0] + v, q[1] + 1]); } return [...m].map(([a, [v, n]]) => [a, v / n]); };
+const lastOf = pts => Math.floor(Math.min(...pts.map(p => p.at(-1)[0])));
 function curves(k, i) {
   const s = S.sc[k][i]; if (cache.has(s.rows)) return cache.get(s.rows);
-  const out = { pts: COLS.map(j => points(s.rows, j)) }; out.last = Math.floor(Math.min(...out.pts.map(p => p.at(-1)[0])));
+  const out = { pts: COLS.map(j => points(s.rows, j)) }; out.last = lastOf(out.pts);
   C.forEach((c, j) => { out[c] = s.own ? fitOnce(out.pts[j], out.last) : choose(DATA[k][s.src].curves[c].map(fromSheet), out.pts[j]); });
+  const reps = s.own ? complete(s.rows) : []; out.reps = reps.length > 1 ? reps.map(i => ({ n: i + 1, pts: COLS.map(j => points(s.rows, j, i)) })) : [];
+  out.test = out.reps.length ? out.pts.map(means) : out.pts; // values of the same box are not independent: a test with no other error to use takes one value per age
   cache.set(s.rows, out); return out;
 }
 function result(k, i) {
-  const s = S.sc[k][i], c = curves(k, i), zero = k in MORE || k === 'frango' ? [] : c.pts[0].filter(p => p[1] <= 0);
-  const run = q => simulate({ ...s, ...(cutUp(s) ? { worth: kg => worthOf(s, kg), work: kg => workOf(s, kg) } : {}), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: zero.length ? zero.at(-1)[0] : 0, last: s.own || k in MORE ? c.last : undefined }, q);
-  return { s, c, run, ...run({ w: c.w.best, f: c.f.best, m: c.m.best }) };
+  const s = S.sc[k][i], c = curves(k, i), start = p => { if (k in MORE || k === 'frango') return 0; const laid = new Set(p.filter(q => q[1] > 0).map(q => q[0])); return p.findLast(q => !laid.has(q[0]))?.[0] ?? 0; };
+  const run = (q, p = c.pts[0], last = c.last) => simulate({ ...s, ...(cutUp(s) ? { worth: kg => worthOf(s, kg), work: kg => workOf(s, kg) } : {}), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: start(p), last: s.own || k in MORE ? last : undefined }, q);
+  const reps = c.reps.map(q => ({ ...q, solve() { const last = lastOf(q.pts), [w, f, m] = q.pts.map(p => fitOnce(p, last).best); return Object.assign(this, run({ w, f, m }, q.pts[0], last)); } })); // solved by estatistica.js, after the page is drawn
+  return { s, c, run, reps, ...run({ w: c.w.best, f: c.f.best, m: c.m.best }) };
 }
 
 /* what is kept: only plausible numbers are read back, from the browser or from a link */
@@ -70,10 +79,10 @@ function clean(o, k, i, kept) {
     if (Object.hasOwn(STRAINS, o.strain)) e.strain = o.strain; if ([1, 2, 3].includes(o.lot)) e.lot = o.lot;
     if (o.sale && SOLD.every(q => fin(o.sale[q], q === 'carcass' ? 1e-9 : 0, 1e9))) { e.sale = Object.fromEntries([...SOLD.map(q => [q, o.sale[q]]), ...WORK.map(q => [q, fin(o.sale[q], 0, 1e9) ? o.sale[q] : 0])]); /* kept or linked before this cost existed: none, so the result is the same */ if (BASES.includes(o.basis)) e.basis = o.basis; }
   }
-  if (o.own && Array.isArray(o.rows) && o.rows.length <= MAXROWS && o.rows.every(r => Array.isArray(r) && fin(r[0], 0, MAXAGE) && COLS.every(j => r[j] === null || fin(r[j], 0, 1e6))) && enough(o.rows)) { e.rows = o.rows.map(r => r.slice(0, 4)); e.own = true; }
+  if (o.own && Array.isArray(o.rows) && o.rows.length <= MAXROWS && o.rows.every(r => Array.isArray(r) && fin(r[0], 0, MAXAGE))) { const w = o.rows[0]?.length, n = Number.isInteger((w - 1) / 3) && w <= 1 + 3 * MAXREP ? w : 4, rows = o.rows.map(r => r.slice(0, n)); if (rows.every(r => r.length === n && r.slice(1).every(v => v === null || fin(v, 0, 1e6))) && enough(rows)) { e.rows = rows; e.own = true; } }
   return e;
 }
-const enough = rows => COLS.every(j => new Set(points(rows, j).map(p => p[0])).size >= 6);
+const enough = rows => COLS.every(j => ages(points(rows, j)) >= 6);
 const pack = () => ({ animal: S.animal, unit: S.unit, cattle: S.cattle, sel: S.sel, sc: Object.fromEntries(Object.entries(S.sc).map(([k, L]) => [k, L.map(({ rows, draft, ...s }) => s.own ? { ...s, rows } : s)])) });
 function unpack(o, kept) {
   if (!o || typeof o !== 'object') return; if (ANIMALS.includes(o.animal)) S.animal = o.animal; if (o.unit === 'kg' || o.unit === 'duzia') S.unit = o.unit; if (o.cattle === 'corte' || o.cattle === 'leite') S.cattle = o.cattle;
@@ -181,7 +190,7 @@ const treatments = () => { const seen = new Map(); S.sc[key()].forEach((s, i) =>
 let testing; // the statistical comparison comes after the rest, so that typing is not held up
 function drawTests() {
   clearTimeout(testing);
-  testing = setTimeout(() => import('./estatistica.js').then(m => m.draw({ box: $('#tests'), R, key: key(), at: at(), lang: S.lang, dash: dashOf, t, num, money, age, name: title, treatments: treatments(), full: S.sc[key()].length >= MAXSC, hover, heads: ['h_' + eggs(), 'h_f', 'h_m'], xName: t(weekly() ? 'age_w' : 'age_d'), herd: key() === 'leite' })).catch(e => console.error(e)), 150);
+  testing = setTimeout(() => import('./estatistica.js').then(m => m.draw({ box: $('#tests'), repbox: $('#fl-reps'), R, key: key(), at: at(), lang: S.lang, dash: dashOf, t, num, money, age, name: title, treatments: treatments(), full: S.sc[key()].length >= MAXSC, hover, heads: ['h_' + eggs(), 'h_f', 'h_m'], xName: t(weekly() ? 'age_w' : 'age_d'), herd: key() === 'leite' })).catch(e => console.error(e)), 150);
 }
 const on = (r, n) => r.days[n - r.days[0]?.age]; // the day of an age: carcass and cuts start at the first weight with known yields
 const plot = (id, html) => `<div class="plot" id="${id}">${html}<div class="tip" aria-hidden="true"></div></div>`;
@@ -236,28 +245,32 @@ const colName = j => t(j === 0 ? (weekly() ? 'c_age_w' : 'c_age_d') : j === 1 ? 
 function drawFlock() {
   const r = R[at()], box = $('#flock'), W = box.clientWidth, one = matchMedia('(max-width: 940px)').matches, w = Math.max(230, Math.floor(one ? W : (W - 48) / 3)), heads = ['h_' + eggs(), 'h_f', 'h_m'];
   const r2 = v => num(v, v > .9999 ? 6 : 4), sci = v => { const [m, e] = v.toExponential(4).split('e'); return Math.abs(v) >= 1e6 || (v && Math.abs(v) < 1e-3) ? `${num(+m, 4)} × 10<sup>${String(+e).replace('-', '−')}</sup>` : num(v, 4); };
-  const fits = `<div class="fits">${C.map((c, j) => { const q = r.c[c]; return `<figure><h3>${t(heads[j])}</h3><p class="small">${t('curve', { n: q.model, r: r2(q.best.r2) })}${q.best.dips ? '. ' + t('noise') : ''}</p>${plot('p-' + c, fitChart({ points: r.c.pts[j], f: x => value(q.best, x), W: w, H: 220, end: r.end, num: v => num(v, 3, 0), xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t(heads[j])}. ${t('curve', { n: q.model, r: r2(q.best.r2) })}` }))}</figure>`; }).join('')}</div>`;
+  const fits = `<div class="fits">${C.map((c, j) => { const q = r.c[c]; return `<figure><h3>${t(heads[j])}</h3><p class="small">${t('curve', { n: q.model, r: r2(q.best.r2) })}${q.best.dips ? '. ' + t('noise') : ''}</p>${plot('p-' + c, fitChart({ points: r.c.pts[j], lines: r.c.reps.map(z => z.pts[j]), f: x => value(q.best, x), W: w, H: 220, end: r.end, num: v => num(v, 3, 0), xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t(heads[j])}. ${t('curve', { n: q.model, r: r2(q.best.r2) })}` }))}</figure>`; }).join('')}</div>`;
   const coef = `<details class="coef"${$('#flock details')?.open ? ' open' : ''}><summary>${t('coef')}</summary><p class="small">${t('coefd')}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('coef')}"><table class="t"><thead><tr><th class="l" scope="col">${t('series')}</th><th class="l" scope="col">${t('model')}</th><th scope="col">R²</th>${[...'abcdfgh'].map(z => `<th scope="col">${z}</th>`).join('')}</tr></thead><tbody>${C.flatMap((c, j) => r.c[c].all.map((q, m) => q && `<tr${m + 1 === r.c[c].model ? ' aria-selected="true"' : ''}><th class="l" scope="row">${t(heads[j])}</th><td class="l">NT${m + 1}</td><td>${r2(q.r2)}</td>${Array.from({ length: 7 }, (_, z) => { const p = toSheet(q); return `<td>${p[z] === undefined ? '' : sci(p[z])}</td>`; }).join('')}</tr>`).filter(Boolean)).join('')}</tbody></table></div></details>`;
-  if (!$('#fl-view')) box.innerHTML = '<h2 id="fl-h"></h2><p class="small" id="fl-d"></p><div class="row" id="fl-b"></div><div class="edit" id="fl-e"></div><div id="fl-view"></div>';
+  if (!$('#fl-view')) box.innerHTML = '<h2 id="fl-h"></h2><p class="small" id="fl-d"></p><div class="row" id="fl-b"></div><div class="edit" id="fl-e"></div><div id="fl-view"></div><div id="fl-reps"></div>';
   $('#fl-h').textContent = t('h_data'); $('#fl-d').textContent = r.s.pending ? t('pending') : r.s.own ? t('dataown') : t(hens() ? 'datad_h' : 'datad'); $('#fl-view').innerHTML = fits + coef;
   $('#fl-b').innerHTML = `<button type="button" class="btn ghost" id="edit" aria-expanded="${S.open}" aria-controls="fl-e">${t(S.open ? 'close' : 'edit')}</button>`;
   if (!S.open) $('#fl-e').innerHTML = ''; else if (!$('#rows')) drawEdit();
 }
-const cellRow = (r, i) => `<tr>${[0, 1, 2, 3].map(j => `<td><input inputmode="decimal" autocomplete="off" data-r="${i}" data-c="${j}" aria-label="${colName(j)}, ${t('row')} ${i + 1}" value="${esc(r[j])}"${r[j].trim() && !Number.isFinite(number(r[j])) ? ' aria-invalid="true"' : ''}></td>`).join('')}</tr>`;
+const wide = () => cur().draft?.[0]?.length ?? 4, series = j => j === 0 ? 0 : (j - 1) % 3 + 1, cross = d => `<button type="button" class="x" ${d}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`;
+const cellRow = (r, i) => `<tr>${r.map((v, j) => `<td><input inputmode="decimal" autocomplete="off" data-r="${i}" data-c="${j}" aria-label="${colName(series(j))}, ${j && r.length > 4 ? `${t('rep', { n: Math.ceil(j / 3) })}, ` : ''}${t('row')} ${i + 1}" value="${esc(v)}"${v.trim() && !Number.isFinite(number(v)) ? ' aria-invalid="true"' : ''}></td>`).join('')}</tr>`;
 function drawEdit() {
   cur().draft ??= cur().pending ? [] : cur().rows.map(r => r.map(v => v === null ? '' : field(v))); pad();
-  $('#fl-e').innerHTML = `<p class="small">${t('paste')}</p><div class="grid-wrap"><table class="grid"><thead><tr>${[0, 1, 2, 3].map(j => `<th scope="col">${colName(j)}</th>`).join('')}</tr></thead><tbody id="rows">${cur().draft.map(cellRow).join('')}</tbody></table></div><p class="hint" id="fl-s" role="status"></p><div class="row"><button type="button" class="link" id="clear">${t('clear')}</button></div>`;
-  status();
+  const n = repsOf(cur().draft), many = n > 1, th = j => `<th scope="col">${colName(series(j))}</th>`, cols = Array.from({ length: 3 * n }, (_, j) => th(j + 1)).join(''), left = $('.grid-wrap')?.scrollLeft;
+  $('#fl-e').innerHTML = `<p class="small">${t('paste')}</p><ul class="small reph"><li><b>${t('cross')}</b> ${t('crossd')}</li><li><b>${t('long')}</b> ${t('longd')}</li></ul><div class="grid-wrap"><table class="grid${many ? ' reps' : ''}"${many ? ` style="width: ${5 + 18 * n}rem"` : ''}><thead>${many ? `<tr><th scope="col" rowspan="2">${colName(0)}</th>${Array.from({ length: n }, (_, i) => `<th scope="colgroup" colspan="3"><span>${t('rep', { n: i + 1 })}${cross(`data-delrep="${i}" aria-label="${t('delrep', { n: i + 1 })}"`)}</span></th>`).join('')}</tr><tr>${cols}</tr>` : `<tr>${th(0)}${cols}</tr>`}</thead><tbody id="rows">${cur().draft.map(cellRow).join('')}</tbody></table></div><p class="hint" id="fl-s" role="status"></p><div class="row">${n < MAXREP ? `<button type="button" class="link" id="addrep">${t('addrep')}</button>` : ''}<button type="button" class="link" id="clear">${t('clear')}</button></div>`;
+  if (left) $('.grid-wrap').scrollLeft = left; status();
 }
-const pad = () => { while (cur().draft.length < 12 || (cur().draft.length < MAXROWS && cur().draft.at(-1).some(c => c.trim()))) cur().draft.push(['', '', '', '']); };
+const pad = () => { const w = wide(), blank = () => new Array(w).fill(''); while (cur().draft.length < 12 || (cur().draft.length < MAXROWS && cur().draft.at(-1).some(c => c.trim()))) cur().draft.push(blank()); };
 function readDraft() {
-    let bad = false; const seen = new Map(), neg = v => { const n = number(v); if (!v.trim()) return null; if (!fin(n, 0, 1e6)) { bad = true; return null; } return n; };
-    for (const r of cur().draft) { const a = neg(r[0]); if (a === null) { if (r.some(c => c.trim())) bad = true; continue; } if (a > MAXAGE) { bad = true; continue; } seen.set(a, [a, ...COLS.map(j => neg(r[j]))]); }
-    const rows = [...seen.values()].sort((a, b) => a[0] - b[0]), n = COLS.map(j => points(rows, j).length);
-    return { rows, n, bad, ok: enough(rows) };
+    let bad = false; const rows = [], neg = v => { const n = number(v); if (!v.trim()) return null; if (!fin(n, 0, 1e6)) { bad = true; return null; } return n; };
+    for (const r of cur().draft) { const a = neg(r[0]); if (a === null) { if (r.some(c => c.trim())) bad = true; continue; } if (a > MAXAGE) { bad = true; continue; } rows.push([a, ...r.slice(1).map(neg)]); }
+    rows.sort((a, b) => a[0] - b[0]); return { rows, n: COLS.map(j => ages(points(rows, j))), bad, ok: enough(rows) };
 }
 function status({ rows, n, bad, ok } = readDraft()) {
-  $('#fl-s').textContent = (ok ? t('used', { n: rows.length }) : t('need', { n: COLS.map((j, i) => `${colName(j)} ${n[i]}`).join(', ') })) + (bad ? ' ' + t('badcells') : '');
+  const k = repsOf(rows), filled = Array.from({ length: k }, (_, i) => i).filter(i => COLS.some(j => points(rows, j, i).length)), whole = complete(rows), part = filled.filter(i => !whole.includes(i)).map(i => i + 1);
+  const twice = filled.some(i => COLS.some(j => { const p = points(rows, j, i); return ages(p) < p.length; })), said = [ok ? t('used', { n: ages(rows) }) : t('need', { n: COLS.map((j, i) => `${colName(j)} ${n[i]}`).join(', ') })];
+  if (ok && twice) said.push(t('twice')); if (ok && whole.length > 1) said.push(t('wholereps', { n: whole.length })); if (ok && filled.length > 1 && part.length) said.push(t('partreps', { n: part.join(', ') })); if (bad) said.push(t('badcells'));
+  $('#fl-s').textContent = said.join(' ');
 }
 let timer;
 function edited() { // a change of scenario within the delay must not send these rows to another one
@@ -307,6 +320,8 @@ document.addEventListener('click', e => {
   else if (b.id === 'market') openMarket();
   else if (b.id === 'all') { S.all = !S.all; drawDays(); $('#all').focus(); }
   else if (b.id === 'edit') { S.open = !S.open; drawFlock(); $('#edit').focus(); }
+  else if (b.id === 'addrep') { const c = wide(); s.draft = s.draft.map(r => [...r, '', '', '']); drawEdit(); const el = $(`[data-r="0"][data-c="${c}"]`); el.focus(); el.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  else if (d.delrep !== undefined) { const old = s.draft, i = +d.delrep; s.draft = old.map(r => r.toSpliced(1 + 3 * i, 3)); drawEdit(); edited(); $('#addrep').focus(); toast(t('repgone', { n: i + 1 }), () => { s.draft = old; if (S.open && cur() === s) { drawEdit(); edited(); } }); }
   else if (b.id === 'clear') { const old = s.draft; s.draft = []; drawEdit(); edited(); $('#rows input').focus(); toast(t('cleared'), () => { s.draft = old; if (S.open && cur() === s) { drawEdit(); edited(); } }); }
 });
 document.addEventListener('input', e => {
@@ -317,10 +332,11 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.id === 'strain') refocus(() => { cur().strain = e.target.value; keep(); drawInputs(); drawResults(); }, '#strain'); });
 document.addEventListener('focusout', e => { if (e.target.id === 'birds' && !e.target.hasAttribute('aria-invalid')) e.target.value = num(cur().birds); if (e.target.id === 'name' && !e.target.value.trim()) e.target.value = name(at()); });
 document.addEventListener('paste', e => {
-  const el = e.target; if (el.dataset?.r === undefined) return; const g = pasted(cells(e.clipboardData.getData('text')), en()); if (g.length === 1 && g[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
-  if (g.length > 1 && g[0].every(c => !Number.isFinite(number(c)))) g.shift(); const r0 = +el.dataset.r, c0 = +el.dataset.c;
+  const el = e.target; if (el.dataset?.r === undefined) return; const cut = pasted(cells(e.clipboardData.getData('text')), en()); if (cut.length === 1 && cut[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
+  const r0 = +el.dataset.r, c0 = +el.dataset.c, { g, cols, grow } = arrange(cut, c0), old = wide();
   if (r0 === 0 && c0 === 0 && g.length > 1) cur().draft = []; // a flock pasted from its first age replaces the table, so nothing of the old one is left below it
-  g.forEach((r, i) => { if (r0 + i >= MAXROWS) return; cur().draft[r0 + i] ??= ['', '', '', '']; r.forEach((c, j) => { if (c0 + j < 4) cur().draft[r0 + i][c0 + j] = c; }); }); drawEdit(); $(`[data-r="${r0}"][data-c="${c0}"]`).focus(); edited();
+  const top = Math.max(...cols), w = grow ? Math.max(wide(), Math.min(1 + 3 * MAXREP, 1 + 3 * Math.ceil(top / 3))) : wide(), D = cur().draft; for (const r of D) while (r.length < w) r.push('');
+  g.forEach((r, i) => { if (r0 + i >= MAXROWS) return; D[r0 + i] ??= new Array(w).fill(''); cols.forEach((c, j) => { if (c < w) D[r0 + i][c] = r[j] ?? ''; }); }); drawEdit(); if (r0 + g.length > MAXROWS || (grow && top >= w)) toast(t('toomuch', { n: MAXROWS, m: MAXREP })); else if (w > 4 && w !== old) toast(t('newreps', { n: (w - 1) / 3 })); $(`[data-r="${r0}"][data-c="${c0}"]`).focus(); edited();
 });
 document.addEventListener('keydown', e => { const el = e.target; if (el.dataset?.r === undefined || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); $(`[data-r="${+el.dataset.r + (e.key === 'ArrowUp' ? -1 : 1)}"][data-c="${el.dataset.c}"]`)?.focus(); });
 document.addEventListener('pointerdown', e => document.querySelectorAll('.tip.on').forEach(q => { const p = q.parentElement; if (!p.contains(e.target)) { q.classList.remove('on'); p.querySelector('.cross').innerHTML = ''; } }));

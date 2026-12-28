@@ -67,7 +67,7 @@ const GRID = Array.from({ length: 81 }, (_, i) => -1 + i / 40);
 // Fit one degree. Ages are mapped to v in [-1, 1] and the denominator is 1 + b1 v + b2 v² + b3 v³, kept positive over
 // the whole period, so the curve can never shoot to infinity between two points. The numerator is solved exactly for each b.
 export function fitDegree(pts, k, hi) {
-  if (pts.length < 5 + k) return null;
+  if (new Set(pts.map(p => p[0])).size < 5 + k) return null; // repeated ages do not count: with few ages the curve would be loose between them
   const lo = Math.min(...pts.map(p => p[0])), top = Math.max(hi, ...pts.map(p => p[0])), mid = (lo + top) / 2, half = (top - lo) / 2, V = pts.map(p => (p[0] - mid) / half), Y = pts.map(p => p[1]);
   const den = (b, v) => { let q = 0; for (let i = k - 1; i >= 0; i--) q = (q + b[i]) * v; return 1 + q; };
   const ok = b => { for (let i = 0; i <= 80; i++) if (!(den(b, GRID[i]) > .03)) return false; return true; }; // near zero the curve would jump at the first or last age

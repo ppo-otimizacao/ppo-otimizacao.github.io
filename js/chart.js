@@ -43,9 +43,9 @@ export function profitChart(o) { // series [{ name, days, best, on, dash }], W, 
   return { s, svg: `${open(W, H, o.label)}${axes(s, o)}${order.map(q => `<path class="l-sc${q.on ? ' on' : ''}" stroke-dasharray="${q.dash}" d="${line(q.days.map(d => [d.age, d.profit]), s)}"/>`).join('')}${order.map(q => `<circle class="dot${q.on ? ' on' : ''}" cx="${r1(s.sx(q.best.age))}" cy="${r1(s.sy(q.best.profit))}" r="5"/>`).join('')}${ends.map(e => `<text class="c-end" x="${r1(e.x)}" y="${r1(e.y) + 4}">${e.n}</text>`).join('')}${layer(s)}</svg>` };
 }
 // Measured points and the fitted curve.
-export function fitChart(o) { // points, f, W, H, num, xName, label, end
+export function fitChart(o) { // points, lines (the points of each repetition), f, W, H, num, xName, label, end
   const { W, H } = o, C = Array.from({ length: 121 }, (_, i) => { const x = o.points[0][0] + (o.end - o.points[0][0]) * i / 120; return [x, o.f(x)]; }), ys = [...o.points, ...C].map(p => p[1]), s = frame(W, H, { l: gutter(ys, o.num), r: 10, t: 10, b: 40 }, 0, o.end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1);
-  return `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${o.points.map(p => `<circle class="pt" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${o.points.length > 30 ? 2.5 : 4}"/>`).join('')}<path class="l-fit" d="${line(C, s)}"/></svg>`;
+  return `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${o.lines.map(P => `<path class="l-rep" d="${line(P, s)}"/>`).join('')}${o.points.map(p => `<circle class="pt" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${o.points.length > 30 ? 2.5 : 4}"/>`).join('')}<path class="l-fit" d="${line(C, s)}"/></svg>`;
 }
 // One series in all the scenarios: the fitted curves, with the number of each one at its end. Curves that end together share a label: "1–3, 8".
 const runs = L => L.sort((a, b) => a - b).reduce((R, n) => { const r = R.at(-1); if (r && n === r[1] + 1) r[1] = n; else R.push([n, n]); return R; }, []).map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`).join(', ');

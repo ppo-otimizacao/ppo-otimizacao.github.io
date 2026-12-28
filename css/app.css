@@ -158,3 +158,8 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 .warn p + p { margin-top: .35rem; } .warn .link { color: inherit; padding: 0; } #tests .st-out { margin-top: .6rem; } #tests .st-key { margin-top: 1.2rem; } #tests .legend { padding: 0; } #tests .legend + .fits { margin-top: .9rem; } .inputs .link[data-addlot] { padding-bottom: 0; }
 #tests .t .st-w { white-space: normal; } #tests .st-pairs th.st-w { min-width: 5.5rem; overflow-wrap: anywhere; }
 @media (max-width: 640px) { #tests .st-pairs th.st-w { min-width: 4.2rem; } }
+/* repeated data: one group of three columns for each repetition */
+.reph { padding-left: 1.1rem; } .reph li + li { margin-top: .25rem; } .edit:has(.reps) { max-width: none; } .edit:has(.reps) .grid-wrap { width: fit-content; max-width: 100%; }
+.grid.reps { border-collapse: separate; border-spacing: 0; } .reps thead { position: sticky; top: 0; z-index: 2; } .grid.reps thead th { position: static; vertical-align: bottom; } .grid.reps thead tr:first-child th { border-left: 2px solid var(--green-line); text-align: left; } .reps th > span { display: flex; align-items: center; justify-content: space-between; gap: .5rem; } .reps .x { margin: -.5rem -.4rem -.5rem 0; flex: none; }
+.grid.reps thead tr:first-child th:first-child { position: sticky; left: 0; width: 5rem; border-left: 0; text-align: right; } .reps td:first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); } .grid.reps td:nth-child(3n + 2), .grid.reps thead tr + tr th:nth-child(3n + 1) { border-left: 2px solid var(--green-line); }
+#fl-reps h3 { margin-top: 1.6rem; } #fl-reps .t { margin-top: .5rem; max-width: 30rem; } .l-rep { fill: none; stroke: var(--ink); stroke-opacity: .28; stroke-width: 1; }
