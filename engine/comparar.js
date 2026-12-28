@@ -1,6 +1,7 @@
 // Statistical comparison of the scenarios.
 // Curves (weight, eggs or milk; feed; mortality): does one curve describe two flocks as well as one curve for each? The extra sum of squares
 //   gives the F, with the same Narushin-Takma model for all of them; the model is the one with the lowest sum of AICc.
+//   With repeated ages the values are weighted by age (weights, below).
 // Highest profit: the error of the three curves is carried to the profit (delta method). Every pair is tested by Student's t with the degrees of
 //   freedom of Welch and Satterthwaite. Scenarios that share the data of a series share its error too, which leaves the difference between them.
 //   The page draws the curve of highest R², the workbook's rule. With few points it has almost as many parameters as data and is loose between them,
@@ -10,7 +11,23 @@ import { fitDegree, value } from './fit.js';
 import { tTwoTail, tCrit, fTail } from './stats.js';
 
 const sum = (L, f = v => v) => L.reduce((a, v) => a + f(v), 0), sq = v => v * v;
-const sse = (c, pts) => sum(pts, p => sq(p[1] - value(c, p[0])));
+const sse = (c, pts, h) => sum(pts, p => sq((p[1] - value(c, p[0])) / (h ? h(p[0]) : 1)));
+
+// Weights by age. Between animals the variation usually grows with weight, and the F test, which assumes it equal at every age, then finds differences
+//   that do not exist. The values repeated at an age show how the variation changes: standard deviation = mean ^ power, with the power of highest
+//   likelihood for the variation within the ages (the curves play no part in it), and each value counts as 1 / variance. Without repeated ages the
+//   weights would be a guess: simulated, they made the test worse, so there are none.
+const POWERS = [0, .5, 1], FLOOR = .02, LEAST = 8; // equal at every age, in between, proportional to the mean (constant coefficient of variation): a finer scale follows the noise of the few values at each age
+const byAge = p => { const m = new Map(); for (const [a, v] of p) m.has(a) ? m.get(a).push(v) : m.set(a, [v]); return m; };
+export function weights(sets) {
+  const cells = sets.flatMap(p => [...byAge(p)].map(([a, L]) => { const m = sum(L) / L.length; return { a, m, df: L.length - 1, ss: sum(L, v => sq(v - m)) }; })), mu = new Map([...byAge(cells.map(c => [c.a, Math.abs(c.m)]))].map(([a, L]) => [a, sum(L) / L.length]));
+  const top = Math.max(...mu.values()); for (const [a, v] of mu) mu.set(a, Math.max(v / top, FLOOR)); // near zero the weight would have no limit
+  const used = cells.filter(c => c.df > 0 && c.ss > 0), df = sum(used, c => c.df); if (df < LEAST || new Set(used.map(c => c.a)).size < 3) return null;
+  let best = null; for (const e of POWERS) { const v = df / 2 * Math.log(sum(used, c => c.ss / mu.get(c.a) ** (2 * e))) + e * sum(used, c => c.df * Math.log(mu.get(c.a))); if (!best || v < best.v) best = { v, e }; }
+  const { e } = best; return e ? { power: e, h: a => mu.get(a) ** e } : null;
+}
+// The same least squares from the mean of each age, which counts as many times as it has values: far fewer points to fit.
+function fitMeans(pts, k, h) { const m = byAge(pts); return fitDegree([...m].map(([a, L]) => [a, sum(L) / L.length]), k, 0, a => (h ? h(a) : 1) / Math.sqrt(m.get(a).length)); }
 
 const aicc = (p, e, k) => { const n = p.length, q = 5 + k; return n > q + 1 ? n * Math.log(Math.max(e, 1e-20 * sum(p, z => sq(z[1])), 1e-300) / n) + 2 * q + 2 * q * (q + 1) / (n - q - 1) : Infinity; };
 // The curve whose error is carried to the profit; with too few points for the AICc, the one with fewest parameters.
@@ -20,9 +37,9 @@ export function holm(L) { // L: [{ raw }]; adds p to each
   let top = 0; [...L].sort((a, b) => a.raw - b.raw).forEach((q, n) => { q.p = top = Math.max(top, Math.min(1, q.raw * (L.length - n))); }); return L;
 }
 // F of one curve for all the flocks against one for each. sets: points of each flock, full: the sum of squares of each one alone.
-function coincide(sets, full, k) {
-  const all = sets.flat(), one = fitDegree(all, k, 0), np = 4 + k, df1 = (sets.length - 1) * np, df2 = all.length - sets.length * np; if (!one || !(df2 > 0)) return null;
-  const e1 = sum(full), extra = Math.max(0, sse(one, all) - e1), least = 1e-20 * sum(all, p => sq(p[1])); // under this, only the rounding of the computer is left
+function coincide(sets, full, k, fit, h) {
+  const all = sets.flat(), one = fit(all, k), np = 4 + k, df1 = (sets.length - 1) * np, df2 = all.length - sets.length * np; if (!one || !(df2 > 0)) return null;
+  const e1 = sum(full), extra = Math.max(0, sse(one, all, h) - e1), least = 1e-20 * sum(all, p => sq(p[1] / (h ? h(p[0]) : 1))); // under this, only the rounding of the computer is left
   const F = extra <= least ? 0 : extra / df1 / (Math.max(e1, least) / df2); return { F, df1, df2, raw: fTail(F, df1, df2) };
 }
 // One series in all the scenarios. sets: [[age, value]...] of each one. A generator: it stops after each fit, so the page can breathe.
@@ -30,16 +47,16 @@ function coincide(sets, full, k) {
 export function* seriesTests(sets) {
   const ids = sets.map(p => p.join(';')), names = [...new Set(ids)], group = ids.map(s => names.indexOf(s)), own = names.map(s => sets[ids.indexOf(s)]), m = own.length;
   if (m < 2) return { group, model: 0, all: null, pair: () => null };
-  let best = null;
+  const w = weights(own), h = w?.h, fit = own.some(p => byAge(p).size < p.length) ? (p, k) => fitMeans(p, k, h) : (p, k) => fitDegree(p, k, 0); let best = null;
   for (const k of [1, 2, 3]) {
-    const np = 4 + k, full = []; for (const p of own) { const c = fitDegree(p, k, 0); yield; if (!c) break; full.push(sse(c, p)); } if (full.length < m) continue;
+    const np = 4 + k, full = []; for (const p of own) { const c = fit(p, k); yield; if (!c) break; full.push(sse(c, p, h)); } if (full.length < m) continue;
     const score = sum(own.map((p, a) => aicc(p, full[a], k)));
     if (!best || score < best.score) best = { k, full, score };
   }
   if (!best) return { group, model: 0, all: null, pair: () => null };
-  const { k, full } = best, tests = []; for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) { const q = coincide([own[a], own[b]], [full[a], full[b]], k); yield; if (q) tests.push({ a, b, ...q }); }
-  holm(tests); const all = m === 2 ? tests[0] ?? null : coincide(own, full, k);
-  return { group, model: k, all, pair: (i, j) => tests.find(q => q.a === Math.min(group[i], group[j]) && q.b === Math.max(group[i], group[j])) ?? null };
+  const { k, full } = best, tests = []; for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) { const q = coincide([own[a], own[b]], [full[a], full[b]], k, fit, h); yield; if (q) tests.push({ a, b, ...q }); }
+  holm(tests); const all = m === 2 ? tests[0] ?? null : coincide(own, full, k, fit, h);
+  return { group, model: k, power: w?.power ?? 0, all, pair: (i, j) => tests.find(q => q.a === Math.min(group[i], group[j]) && q.b === Math.max(group[i], group[j])) ?? null };
 }
 
 // The directions in which the data let a fitted curve move: u[d](x), orthonormal over the points (q[d] holds them there), and the variance of the points.

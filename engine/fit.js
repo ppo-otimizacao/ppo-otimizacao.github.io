@@ -66,17 +66,18 @@ const add = (a, b) => { const n = Math.max(a.length, b.length), g = (c, i) => c[
 const GRID = Array.from({ length: 81 }, (_, i) => -1 + i / 40);
 // Fit one degree. Ages are mapped to v in [-1, 1] and the denominator is 1 + b1 v + b2 v² + b3 v³, kept positive over
 // the whole period, so the curve can never shoot to infinity between two points. The numerator is solved exactly for each b.
-export function fitDegree(pts, k, hi) {
+// h: the standard deviation expected at each age, up to a constant, for a weighted fit (engine/comparar.js); each point counts as 1 / h².
+export function fitDegree(pts, k, hi, h) {
   if (new Set(pts.map(p => p[0])).size < 5 + k) return null; // repeated ages do not count: with few ages the curve would be loose between them
-  const lo = Math.min(...pts.map(p => p[0])), top = Math.max(hi, ...pts.map(p => p[0])), mid = (lo + top) / 2, half = (top - lo) / 2, V = pts.map(p => (p[0] - mid) / half), Y = pts.map(p => p[1]);
-  const den = (b, v) => { let q = 0; for (let i = k - 1; i >= 0; i--) q = (q + b[i]) * v; return 1 + q; };
+  const lo = Math.min(...pts.map(p => p[0])), top = Math.max(hi, ...pts.map(p => p[0])), mid = (lo + top) / 2, half = (top - lo) / 2, V = pts.map(p => (p[0] - mid) / half), H = h && pts.map(p => h(p[0])), Y = pts.map((p, i) => h ? p[1] / H[i] : p[1]), at = h && new Map(V.map((v, i) => [v, H[i]]));
+  const den = (b, v) => { let q = 0; for (let i = k - 1; i >= 0; i--) q = (q + b[i]) * v; return 1 + q; }, scaled = h ? (b, v) => den(b, v) * at.get(v) : den; // dividing a point by h is the same as multiplying its denominator
   const ok = b => { for (let i = 0; i <= 80; i++) if (!(den(b, GRID[i]) > .03)) return false; return true; }; // near zero the curve would jump at the first or last age
-  const solve = b => ok(b) ? lsq(V.map(v => { const q = den(b, v); return [v * v * v / q, v * v / q, v / q, 1 / q]; }), Y) : null, cost = b => (ok(b) ? trial(V, v => den(b, v), Y) : null) ?? 1e300;
+  const solve = b => ok(b) ? lsq(V.map(v => { const q = scaled(b, v); return [v * v * v / q, v * v / q, v / q, 1 / q]; }), Y) : null, cost = b => (ok(b) ? trial(V, v => scaled(b, v), Y) : null) ?? 1e300;
   const starts = [new Array(k).fill(0)];
-  let q = V.map(() => 1); // linearised fit, repeated with the previous denominator as weight
+  let q = V.map((_, i) => h ? H[i] : 1); // linearised fit, repeated with the previous denominator as weight
   for (let it = 0; it < 12; it++) {
-    const s = lsq(V.map((v, i) => [v ** 3, v * v, v, 1, ...Array.from({ length: k }, (_, j) => -Y[i] * v ** (j + 1))].map(z => z / q[i])), Y.map((y, i) => y / q[i])); if (!s) break;
-    const b = s.beta.slice(4); starts.push(b); q = V.map(v => { const d = den(b, v); return Math.abs(d) < .05 ? .05 : d; });
+    const s = lsq(V.map((v, i) => [v ** 3, v * v, v, 1, ...Array.from({ length: k }, (_, j) => -pts[i][1] * v ** (j + 1))].map(z => z / q[i])), pts.map((p, i) => p[1] / q[i])); if (!s) break;
+    const b = s.beta.slice(4); starts.push(b); q = V.map(v => { const d = den(b, v); return (Math.abs(d) < .05 ? .05 : d) * (h ? at.get(v) : 1); });
   }
   let grid = [[]]; for (let j = 0; j < k; j++) grid = grid.flatMap(g => [-.8, -.3, .3, .8].map(z => [...g, z]));
   const best = [...starts, ...grid].map(b => [cost(b), b]).filter(z => z[0] < 1e300).sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, b]) => nelderMead(cost, nelderMead(cost, b, .15, 400)[1], .02, 600)).sort((a, b) => a[0] - b[0])[0];
