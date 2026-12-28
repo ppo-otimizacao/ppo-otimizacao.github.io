@@ -1,12 +1,13 @@
 import { DATA as BOOK } from './data.js';
 import { MORE } from './animais.js';
+import { priced, untouched } from './precos.js';
 import { T, OWN, LANGS, NAMES, PHASES } from './text.js';
 import { esc, moneyChart, profitChart, fitChart } from './chart.js';
 import { number as parse, rewrite, pasted, whole, cells } from './parse.js';
 import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
 import { simulate } from '../engine/ppo.js';
 
-const DATA = { ...BOOK, ...MORE }; // the workbooks' birds and the animals added after them
+const OLD = { ...BOOK, ...MORE }, DATA = Object.fromEntries(Object.entries(OLD).map(([k, L]) => [k, L.map((s, i) => priced(k, i, s))])); // the workbooks' birds and the animals added after them, at the prices of precos.js
 const $ = s => document.querySelector(s), KEY = 'ppo-1', MAXAGE = 200, MAXROWS = 400, COLS = [1, 2, 3], C = ['w', 'f', 'm'], DASH = ['', '9 6', '2 6', '14 5 2 5', '5 4', '14 4 2 4 2 4'], BASE = [0, 1, 2], MAXSC = 10; // the workbook's three scenarios always stay; more can be added after them
 const example = (key, i) => { const { price, birds, op, buy, yield: y, phases, rows } = DATA[key][i]; return { name: '', price, birds, op, ...(buy === undefined ? {} : { buy }), ...(y === undefined ? {} : { yield: y }), phases: phases.map((p, k) => [...p, k]), rows, own: false, src: i }; };
 const S = { lang: 'pt', animal: 'frango', unit: 'kg', cattle: 'corte', sel: { frango: 0, kg: 1, duzia: 1, suinos: 0, corte: 0, leite: 0 }, sc: Object.fromEntries(Object.keys(DATA).map(k => [k, BASE.map(i => example(k, i))])), all: false, open: false };
@@ -41,8 +42,9 @@ function result(k, i) {
 
 /* what is kept: only plausible numbers are read back, from the browser or from a link */
 const fin = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
-function clean(o, k, i) {
+function clean(o, k, i, kept) {
   const e = example(k, i < BASE.length ? i : BASE.includes(o?.src) ? o.src : 0); if (!o || typeof o !== 'object') return e;
+  if (kept && untouched(o, OLD[k][e.src])) { const { price, buy, phases } = e; o = { ...o, price, buy, phases }; } // the first example's prices, kept by the browser: the new ones take their place
   if (typeof o.name === 'string') e.name = o.name.slice(0, 40);
   if (fin(o.price, 1e-9, 1e9)) e.price = o.price; if (fin(o.birds, 1, 1e10)) e.birds = Math.round(o.birds); if (fin(o.op, 0, 1000)) e.op = o.op; if ('buy' in e && fin(o.buy, 0, 1e9)) e.buy = o.buy; if ('yield' in e && fin(o.yield, 1, 100)) e.yield = o.yield;
   if (Array.isArray(o.phases) && o.phases.length && o.phases.length <= 20 && o.phases.every((p, j) => Array.isArray(p) && Number.isInteger(p[0]) && fin(p[0], (o.phases[j - 1]?.[0] ?? 0) + 1, MAXAGE) && fin(p[1], 1e-9, 1e9))) e.phases = o.phases.map(p => [p[0], p[1], Number.isInteger(p[2]) ? p[2] : null]);
@@ -51,9 +53,9 @@ function clean(o, k, i) {
 }
 const enough = rows => COLS.every(j => new Set(points(rows, j).map(p => p[0])).size >= 6);
 const pack = () => ({ animal: S.animal, unit: S.unit, cattle: S.cattle, sel: S.sel, sc: Object.fromEntries(Object.entries(S.sc).map(([k, L]) => [k, L.map(({ rows, draft, ...s }) => s.own ? { ...s, rows } : s)])) });
-function unpack(o) {
+function unpack(o, kept) {
   if (!o || typeof o !== 'object') return; if (ANIMALS.includes(o.animal)) S.animal = o.animal; if (o.unit === 'kg' || o.unit === 'duzia') S.unit = o.unit; if (o.cattle === 'corte' || o.cattle === 'leite') S.cattle = o.cattle;
-  for (const k in DATA) { const L = Array.isArray(o.sc?.[k]) ? o.sc[k] : [], more = L.slice(BASE.length, MAXSC).filter(q => q && typeof q === 'object'); S.sc[k] = [...BASE.map(i => L[i]), ...more].map((q, i) => clean(q, k, i)); const n = o.sel?.[k]; S.sel[k] = Number.isInteger(n) && S.sc[k][n] ? n : Math.min(S.sel[k], S.sc[k].length - 1); }
+  for (const k in DATA) { const L = Array.isArray(o.sc?.[k]) ? o.sc[k] : [], more = L.slice(BASE.length, MAXSC).filter(q => q && typeof q === 'object'); S.sc[k] = [...BASE.map(i => L[i]), ...more].map((q, i) => clean(q, k, i, kept)); const n = o.sel?.[k]; S.sel[k] = Number.isInteger(n) && S.sc[k][n] ? n : Math.min(S.sel[k], S.sc[k].length - 1); }
 }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(pack())); } catch { /* private mode: nothing is kept */ } };
 const url = () => { const u = new URL(location.href); u.hash = ''; u.search = ''; u.searchParams.set('lang', S.lang); if (hens()) { u.searchParams.set('a', 'poedeiras'); u.searchParams.set('u', S.unit); } else if (S.animal !== 'frango') u.searchParams.set('a', key()); return u; };
@@ -226,7 +228,7 @@ let width = innerWidth, rz; addEventListener('resize', () => { if (innerWidth ==
 $('#howto')?.addEventListener('click', () => import('./guide.js').then(g => g.open(S.lang, key())));
 
 const q = new URLSearchParams(location.search);
-try { unpack(JSON.parse(localStorage.getItem(KEY))); } catch { /* nothing kept, or unreadable */ }
+try { unpack(JSON.parse(localStorage.getItem(KEY)), true); } catch { /* nothing kept, or unreadable */ }
 if (location.hash.startsWith('#d=')) try { unpack(decode(location.hash.slice(3))); } catch { /* damaged link: the page opens with what it had */ }
 else if (q.get('a')) { const a = q.get('a'), u = q.get('u'); if (a === 'corte' || a === 'leite') { S.animal = 'bovinos'; S.cattle = a; } else S.animal = ANIMALS.includes(a) ? a : 'frango'; if (u === 'kg' || u === 'duzia') S.unit = u; }
 let saved; try { saved = localStorage.getItem('ppo-lang'); } catch { /* not kept */ }

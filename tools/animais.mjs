@@ -2,7 +2,7 @@
 // Pigs: Rostagno et al. (2024), Brazilian Tables for Poultry and Swine, 5th ed., tables 5.13, 5.05 and 5.22 (weight and cumulative feed as printed).
 // Beef: BR-CORTE 2023 (Valadares Filho et al.), intake, maintenance and gain equations, solved for the daily gain that a diet of ME Mcal/kg of dry matter allows.
 // Dairy: Wood curves through the initial yield, peak yield and peak day of Holsteins in Paraná (Evangelista et al., 2024, table 4); intake by NRC (2001).
-// Illustrative, from no source: prices, operating cost, mortality and culling, cow weight and milk fat.
+// The prices here are the first example's: the page shows those of js/precos.js. Illustrative, from no source: operating cost, mortality and culling, cow weight and milk fat.
 import { writeFileSync } from 'node:fs';
 import { fitSeries, toSheet } from '../engine/fit.js';
 const r = (v, d) => +v.toFixed(d);
