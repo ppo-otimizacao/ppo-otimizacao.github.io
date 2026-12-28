@@ -1,7 +1,8 @@
-// "Atualizar preços de mercado": the selling price and the feed prices of a state. The quotations are the ones of the PPFR site, which reads them every Saturday
+// "Atualizar preços de mercado": the selling price and the feed prices of a state of Brazil, or of the United States, China, Europe and Asia. The quotations are the ones of the PPFR site, which reads them every Saturday
 // (tools/mercado.py in its repository, with the sources and how the other states are estimated). Nothing changes until the person confirms.
 import { PRICES } from './precos.js';
 
+export const REGIONS = ['US', 'CN', 'EU', 'AS']; // besides Brazil; the last two are means of countries
 const URL_DATA = 'https://ppfr-racoes.github.io/dados/mercado.json';
 export const STATES = {
   AC: 'Acre', AL: 'Alagoas', AP: 'Amapá', AM: 'Amazonas', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MT: 'Mato Grosso',
@@ -29,6 +30,10 @@ const FORMULA = {
   // Dairy: 50.5% of roughage and 15.7% of crude protein, the means of the survey of dairy nutritionists (Silva et al., 2019): with corn silage and 4.5% of minerals, 27% of corn and 18% of soybean meal.
   leite: [[.305, .204], [.305, .204], [.305, .204]],
 };
+// A region of the file as if it were a state: what the farm sells there (`sales`; Europe's milk is among the feed prices) with the feed prices.
+export const region = (d, id) => { const r = REGIONS.includes(id) && d.world?.regions?.[id]; return r ? { prices: { ...r.prices, ...r.sales }, sources: r.sources, world: d.world } : null; };
+// from R$ per kg to the unit of the program: a dozen of eggs of 57.5 g, 15 kg of carcass, a litre of milk
+const FROM_KG = { frango: 1, kg: 1, duzia: .69, suinos: 1, corte: 15, leite: 1.03 };
 const BASE = { milho: 1.1, fareloSoja: 2.1, oleoSoja: 7.3 }; // R$/kg, the prices behind the examples of precos.js
 const SALE = { frango: 'frangoVivo', kg: 'ovo', duzia: 'ovo', suinos: 'suino', corte: 'boiGordo', leite: 'leite' };
 const cents = v => Math.round(v * 100) / 100;
@@ -37,7 +42,7 @@ const cents = v => Math.round(v * 100) / 100;
 // price: null when the state has no quotation (or the birds are sold as carcass or in cuts, which have none): the one entered stays. The purchase of the animal follows the selling price, in the example's proportion.
 export function changes(k, s, ex, state, extra = 0) {
   const q = s.basis === undefined || s.basis === 'live' ? state.prices[SALE[k]] ?? null : null;
-  const price = q && cents(k === 'duzia' ? q.value / 30 : k === 'kg' ? q.kg : q.value), first = PRICES[k];
+  const price = q && cents(state.world ? q.kg * FROM_KG[k] : k === 'duzia' ? q.value / 30 : k === 'kg' ? q.kg : q.value), first = PRICES[k];
   const feed = s.phases.map(([end, , j]) => { // a phase the person added takes the feed the example gives at that age
     const i = j ?? Math.max(0, ex.findIndex(p => p[0] >= end) < 0 ? ex.length - 1 : ex.findIndex(p => p[0] >= end)), [corn, meal, oil = 0] = FORMULA[k][i];
     return Math.max(.01, cents(first.feed[i] + corn * (state.prices.milho.kg - BASE.milho) + meal * (state.prices.fareloSoja.kg - BASE.fareloSoja) + oil * ((state.prices.oleoSoja?.kg ?? BASE.oleoSoja) - BASE.oleoSoja) + extra / 1000));
