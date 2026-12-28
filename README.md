@@ -8,6 +8,8 @@ HTML, CSS e JavaScript, sem dependências. Os cálculos são feitos no navegador
 
 Suínos e bovinos seguem o mesmo método, com dados publicados, e não fazem parte das planilhas originais. Os exemplos são gerados por `node tools/animais.mjs`, que traz as fontes.
 
+Preços de mercado por estado: `js/mercado.js` lê as cotações do site PPFR (`dados/mercado.json`, atualizado aos sábados pelo repositório `ppfr-racoes`) e converte milho, farelo e óleo de soja em preço de ração por fase, com a composição das rações do exemplo. As fontes e o método estão nos comentários.
+
 Para abrir no computador:
 
     python3 -m http.server 8791 --bind 127.0.0.1

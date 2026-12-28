@@ -135,3 +135,13 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 /* phone: the name and "Como usar" on the first row, which scrolls away; the other buttons on the second, which stays */
 @media (max-width: 640px) { .bar { flex-wrap: wrap; gap: .4rem .75rem; top: -52px; } .brand { flex: 1 0 calc(100% - 10rem); } .tools { display: contents; } .howto { order: 1; margin-left: auto; height: 44px; } .langs { order: 2; margin-right: auto; } .tools .btn { order: 3; } .animals { order: 4; } #menu { top: 112px; top: calc(anchor(--save bottom) + 8px); } .tools .btn { anchor-name: --save; } }
 @media (min-width: 641px) and (max-width: 940px) { .bar { flex-wrap: wrap; gap: .4rem 1rem; } .animals { order: 1; flex: 1 0 100%; } } /* tablet: the animals on a row of their own */
+
+/* market prices by state (js/mercado.js) */
+#market { align-self: stretch; } #market[aria-busy=true] { opacity: .55; cursor: progress; }
+.mkbox { height: fit-content; } .mkbox form { display: flex; flex-direction: column; min-height: 0; } .mkbox small { display: block; font-size: var(--t1); font-weight: 400; color: var(--ink-2); }
+.mk-in { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.5rem; } .mk-w { margin-top: 1rem; } .mk-w .seg { max-width: 24rem; }
+.mk-t { margin-top: 1.2rem; } .mk-t th.l { white-space: normal; } #mk-list .small { max-width: none; margin-top: .7rem; }
+.mk-foot { display: flex; justify-content: flex-end; gap: .75rem; flex: none; padding: .9rem 1.4rem; border-top: 1px solid var(--rule); }
+@media (max-width: 640px) { .mk-in { grid-template-columns: minmax(0, 1fr); } .mk-foot .btn { flex: 1; min-height: 44px; padding: 0 .6rem; } }
+@media print { #market, .mkbox { display: none; } }
+@media (max-width: 360px) { .phases tbody th { font-size: var(--t1); hyphens: auto; overflow-wrap: anywhere; } .phases td .box input { min-width: 4.4ch; padding: 0 .4rem; } .phases thead th { hyphens: auto; } }

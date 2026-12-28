@@ -1,6 +1,7 @@
 import { DATA as BOOK } from './data.js';
 import { MORE } from './animais.js';
 import { priced, untouched, SLAUGHTER } from './precos.js';
+import { STATES, load, changes, days } from './mercado.js';
 import { T, OWN, LANGS, NAMES, PHASES } from './text.js';
 import { esc, moneyChart, profitChart, fitChart } from './chart.js';
 import { number as parse, rewrite, pasted, whole, cells } from './parse.js';
@@ -95,6 +96,7 @@ function drawInputs() {
   $('#inputs').innerHTML = `${hens() ? `<div><span class="lab">${t('sellby')}</span>${seg([['kg', t('kg')], ['duzia', t('duzia')]], S.unit, 'unit', t('sellby'))}</div>` : S.animal === 'bovinos' ? `<div><span class="lab">${t('cattle')}</span>${seg([['corte', t('corte')], ['leite', t('leite')]], S.cattle, 'cattle', t('cattle'))}</div>` : ''}
     <div><span class="lab">${t('scenario')}</span>${seg(S.sc[k].map((_, i) => [i, i + 1]), at(), 'sc', t('scenario'))}${S.sc[k].length < MAXSC ? `<button type="button" class="link" id="addsc">${t('addsc')}</button>` : `<p class="hint">${t('maxsc', { n: MAXSC })}</p>`}</div>
     <div><label class="lab" for="name">${t('name')}</label><div class="box"><input id="name" maxlength="40" autocomplete="off" value="${esc(name(at()))}"></div></div>
+    <button type="button" class="btn ghost" id="market">${t('mk')}</button>
     ${k === 'frango' ? saleInputs(s) : input('price', t('price_' + k), field(s.price, 2), t(k === 'duzia' ? 'perdz' : 'perkg'))}${s.yield === undefined ? '' : input('yield', t('yield'), field(s.yield), '%')}${input('birds', t('birds'), num(s.birds), t('ofbirds'))}${s.buy === undefined ? '' : input('buy', t('buy'), field(s.buy, 2), t('perhead'))}${input('op', t('op'), field(s.op), t('opu'), t('oph'))}
     <fieldset><legend class="lab">${t('feed')}</legend><table class="phases"><thead><tr><th scope="col">${t('phase')}</th><th scope="col">${t(weekly() ? 'until_w' : 'until_d')}</th><th scope="col">${t('feedprice')}</th><td></td></tr></thead><tbody>
     ${s.phases.map((p, i) => { const n = phaseName(p) ?? `${t('phase')} ${i + 1}`; return `<tr><th scope="row">${n}</th><td><div class="box"><input inputmode="numeric" autocomplete="off" data-ph="${i}" data-j="0" aria-label="${n}, ${t(weekly() ? 'until_w' : 'until_d')}" value="${p[0]}"></div></td><td><div class="box"><input inputmode="decimal" autocomplete="off" data-ph="${i}" data-j="1" aria-label="${n}, ${t('feedprice')}" value="${field(p[1], 2)}"></div></td><td>${one ? '' : `<button type="button" class="x" data-del="${i}" aria-label="${t('delphase', { n: i + 1 })}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`}</td></tr>`; }).join('')}
@@ -118,6 +120,46 @@ function typed(el) {
     $('#ph-e').textContent = bad ? `${bad} ${t('e_keep')}` : ''; if (bad) return; s.phases = v.map((p, i) => [...p, s.phases[i][2]]);
   }
   keep(); drawResults();
+}
+
+/* market prices by state (js/mercado.js): the window shows the old and the new prices, and nothing changes until it is confirmed */
+let market, mkAll = false;
+const mkPick = () => { try { const o = JSON.parse(localStorage.getItem('ppo-mercado')); return { uf: Object.hasOwn(STATES, o.uf) ? o.uf : '', extra: fin(o.extra, 0, 5000) ? o.extra : 0 }; } catch { return { uf: '', extra: 0 }; } };
+const mkFor = (s, extra) => changes(key(), s, DATA[key()][0].phases, market.states[$('#mk-uf').value], extra);
+const mkExtra = () => { const v = $('#mk-x').value.trim() ? number($('#mk-x').value) : 0; return fin(v, 0, 5000) ? v : null; };
+async function openMarket() {
+  const b = $('#market'); if (b.ariaBusy === 'true') return; b.ariaBusy = 'true'; // a second click while the prices arrive
+  try { market = await load(); } catch (e) { console.error(e); toast(t('mkfail')); return; } finally { b.ariaBusy = null; }
+  let box = $('#mkbox'); if (!box) { box = document.createElement('dialog'); box.id = 'mkbox'; box.className = 'guide mkbox'; box.setAttribute('aria-labelledby', 'mk-t'); document.body.append(box); box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.close(); }); box.addEventListener('close', () => $('#market')?.focus()); box.addEventListener('input', drawMarket); box.addEventListener('submit', e => { e.preventDefault(); applyMarket(); }); }
+  const p = mkPick(), same = q => JSON.stringify([q.price, q.phases.map(x => x[1])]), L = S.sc[key()], group = (label, est) => `<optgroup label="${label}">${Object.keys(STATES).filter(u => market.states[u] && !!market.states[u].estimate === est).map(u => `<option value="${u}"${u === p.uf ? ' selected' : ''}>${esc(STATES[u])}</option>`).join('')}</optgroup>`;
+  mkAll = L.every(q => same(q) === same(L[0])); // scenarios that differ in price are there to compare prices: only the open one, unless asked
+  box.innerHTML = `<form novalidate><div class="g-head"><h2 id="mk-t">${t('mkt')}</h2><button type="button" class="g-x" data-close aria-label="${t('close')}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+    <div class="g-body"><div class="mk-in"><div><label class="lab" for="mk-uf">${t('mkuf')}</label><select id="mk-uf"><option value="" disabled${p.uf ? '' : ' selected'}>${t('mkpick')}</option>${group(t('mkreal'), false)}${group(t('mkest'), true)}</select></div>
+      ${input('mk-x', t('mkextra'), field(p.extra), t('mkton'), t('mkextrah')).replace(' data-in="mk-x"', '')}</div>
+      <div class="mk-w"><span class="lab">${t('mkwhere')}</span><div id="mk-w"></div></div><div id="mk-list" aria-live="polite"></div></div>
+    <div class="mk-foot"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button type="submit" class="btn" id="mk-go">${t('mkgo')}</button></div></form>`;
+  $('#mk-w').onclick = e => { const b = e.target.closest('button'); if (b) { mkAll = b.dataset.mkw === 'all'; drawMarket(); $(`[data-mkw="${b.dataset.mkw}"]`).focus(); } };
+  drawMarket(); box.showModal(); $('#mk-uf').focus();
+}
+function drawMarket() {
+  $('#mk-w').innerHTML = seg([['one', t('mkone')], ['all', t('mkall')]], mkAll ? 'all' : 'one', 'mkw', t('mkwhere'));
+  const uf = $('#mk-uf').value, extra = mkExtra(), k = key(), s = cur(), st = market.states[uf]; $('#mk-go').hidden = !uf || extra === null; mark($('#mk-x'), extra === null ? t('e_mkx') : '', '#mk-x-e'); if (extra === null) $('#mk-x-e').textContent = t('e_mkx');
+  if (!uf || extra === null) { $('#mk-list').innerHTML = ''; return; }
+  const c = mkFor(s, extra), P = st.prices, date = d => new Date(d + 'T12:00:00').toLocaleDateString(loc()), old = q => days(q.date) > 30 ? `, ${t('mkold')}` : '', of = q => date(q.date) + (q.level === 'estimativa' ? `, ${t('mkestl')}` : '') + old(q);
+  const row = (n, small, now, next, d = 2) => `<tr><th class="l" scope="row">${n}${small ? `<small>${small}</small>` : ''}</th><td>${num(now, d)}</td><td><b>${num(next, d)}</b></td></tr>`, unit = k === 'duzia' ? 'perdz' : 'perkg';
+  $('#mk-list').innerHTML = `<table class="t mk-t"><thead><tr><th class="l" scope="col">${t('mkitem')}</th><th scope="col">${t('mknow')}</th><th scope="col">${t('mknew')}</th></tr></thead><tbody>
+    ${c.price ? row(`${t('price_' + k)} (${t(unit).replace(CUR(), 'R$')})`, `R$ ${num(c.q.value, 2)}/${t('mk_' + c.q.unit)} · ${t(c.q.level === 'estimativa' ? 'mkestl' : c.q.level === 'pesquisa' ? 'mkweekly' : 'mklevel')} · ${date(c.q.date)}${old(c.q)}`, s.price, c.price) : ''}${c.buy ? row(`${t('buy')} (${t('perhead').replace(CUR(), 'R$')})`, '', s.buy, c.buy, 0) : ''}
+    ${s.phases.map((p, i) => row(`${phaseName(p) ?? `${t('phase')} ${i + 1}`} (R$/kg)`, '', p[1], c.feed[i])).join('')}</tbody></table>
+    <p class="small">${t('mkfeed', { m: num(P.milho.kg, 2), dm: of(P.milho), f: num(P.fareloSoja.kg, 2), df: of(P.fareloSoja) })}${c.buy ? ' ' + t('mkbuy') : ''}</p>${c.price ? '' : `<p class="small"><b>${t(cutUp(s) ? 'mkcut' : 'mknone')}</b></p>`}${st.estimate ? `<p class="small"><b>${t('mkest')}.</b> ${t('mkestd')}</p>` : ''}
+    <p class="small">${t('mksrc')}: <a href="${esc(st.url)}" target="_blank" rel="noopener">${esc(st.source)}</a>. ${t('mkcheck')}</p>`;
+}
+function applyMarket() {
+  const extra = mkExtra(), uf = $('#mk-uf').value; if (!uf || extra === null) return;
+  const k = key(), L = mkAll ? S.sc[k] : [cur()], before = L.map(s => [s, s.price, s.buy, s.phases]);
+  for (const s of L) { const c = mkFor(s, extra); s.phases = s.phases.map((p, i) => [p[0], c.feed[i], p[2]]); if (c.price) s.price = c.price; if (c.buy) s.buy = c.buy; }
+  try { localStorage.setItem('ppo-mercado', JSON.stringify({ uf, extra })); } catch { /* not kept */ }
+  $('#mkbox').close(); keep(); drawInputs(); drawResults(); $('#market').focus();
+  toast(t('mkdone', { s: STATES[uf] }), () => { for (const [s, price, buy, phases] of before) { s.price = price; s.phases = phases; if (buy !== undefined) s.buy = buy; } keep(); drawInputs(); drawResults(); });
 }
 
 /* results */
@@ -242,6 +284,7 @@ document.addEventListener('click', e => {
   else if (b.id === 'addsc') { const L = S.sc[key()], from = at() + 1; L.push({ ...s, name: '', phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), draft: undefined }); S.sel[key()] = L.length - 1; S.open = false; render(); toast(t('added', { n: L.length, m: from })); $('#name').select(); }
   else if (b.id === 'delsc') { const L = S.sc[key()], k = key(), i = at(); L.splice(i, 1); S.sel[k] = i - 1; S.open = false; render(); $(`.seg [data-sc="${i - 1}"]`).focus(); toast(t('removed', { n: i + 1 }), () => { L.splice(i, 0, s); S.sel[k] = i; render(); }); }
   else if (b.id === 'reset') { const k = key(), i = at(); S.sc[k][i] = example(k, i); S.open = false; render(); $('#reset').focus(); toast(t('resetdone'), () => { S.sc[k][i] = s; render(); }); }
+  else if (b.id === 'market') openMarket();
   else if (b.id === 'all') { S.all = !S.all; drawDays(); $('#all').focus(); }
   else if (b.id === 'edit') { S.open = !S.open; drawFlock(); $('#edit').focus(); }
   else if (b.id === 'clear') { const old = s.draft; s.draft = []; drawEdit(); edited(); $('#rows input').focus(); toast(t('cleared'), () => { s.draft = old; if (S.open && cur() === s) { drawEdit(); edited(); } }); }

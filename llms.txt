@@ -9,6 +9,7 @@
 - Results: age of highest profit, revenue, cost and profit at each age, comparison of three to ten scenarios.
 - Output: table for Excel, printable report, link with the data.
 - The example prices are from the Brazilian market, December 2026 (R$); operating costs and flocks are illustrative. The result supports the decision and does not replace a technical assessment.
+- A button fills in the selling and feed prices of a Brazilian state, quoted (Paraná, Mato Grosso, Rio Grande do Sul) or estimated, updated every Saturday.
 - All computing happens in the browser. The data are not sent anywhere.
 
 ## Pages
