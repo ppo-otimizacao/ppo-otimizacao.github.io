@@ -53,6 +53,6 @@ export function curvesChart(o) { // series [{ n, f, from, to, on, dash }], W, H,
   const { W, H } = o, L = o.series.map(q => ({ ...q, P: Array.from({ length: 121 }, (_, i) => { const x = q.from + (q.to - q.from) * i / 120; return [x, q.f(x)]; }) })), ys = L.flatMap(q => q.P.map(p => p[1])), end = Math.max(...L.map(q => q.to)), ends = [];
   const at = r => frame(W, H, { l: gutter(ys, o.num), r, t: 10, b: 40 }, 0, end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1), h = at(0);
   for (const q of L) { const y = h.sy(q.P.at(-1)[1]), k = ends.find(e => e.to === q.to && Math.abs(e.y0 - y) < 4); if (k) k.n.push(q.n); else ends.push({ to: q.to, y, y0: y, n: [q.n] }); }
-  for (const e of ends) e.n = runs(e.n); const s = at(Math.min(90, 12 + Math.round(7.4 * Math.max(...ends.map(e => e.n.length)))));
+  for (const e of ends) e.n = o.bare ? '' : runs(e.n); const s = at(o.bare ? 12 : Math.min(90, 12 + Math.round(7.4 * Math.max(...ends.map(e => e.n.length))))); // bare: a legend outside the chart names the curves
   return { s, svg: `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${L.slice().sort((a, b) => a.on - b.on).map(q => `<path class="l-sc${q.on ? ' on' : ''}" stroke-dasharray="${q.dash}" d="${line(q.P, s)}"/>`).join('')}${spread(ends, 15, s.m.t + 4, H - s.m.b - 2).map(e => `<text class="c-end" x="${r1(s.sx(e.to) + 6)}" y="${r1(e.y) + 4}">${e.n}</text>`).join('')}${layer(s)}</svg>` };
 }

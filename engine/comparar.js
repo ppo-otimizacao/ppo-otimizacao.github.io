@@ -90,3 +90,29 @@ export function letters(means, differ) {
   const top = s => Math.max(...[...s].map(i => means[i])), low = s => Math.min(...[...s].map(i => means[i])); S.sort((a, b) => top(b) - top(a) || low(b) - low(a));
   return means.map((_, i) => S.map((s, n) => s.has(i) ? String.fromCharCode(97 + n) : '').join(''));
 }
+
+/* several flocks of each treatment: the error is the variation between them */
+// Mean of the flocks of each treatment, compared by Welch's test and, in pairs, Welch's t with Holm, as in PPFM. G: the values of the flocks of each treatment.
+export function flockMeans(G) {
+  const T = G.map(L => { const n = L.length, mean = sum(L) / n; return { mean, se: Math.sqrt(sum(L, v => sq(v - mean)) / (n - 1) / n), df: n - 1, n }; }), k = T.length;
+  if (k < 2 || !T.every(q => q.df > 0 && q.se > 1e-9 * Math.abs(q.mean))) return { T, all: null, pairs: [] };
+  const w = T.map(q => 1 / sq(q.se)), W = sum(w), centre = sum(T.map((q, i) => w[i] * q.mean)) / W, A = sum(T.map((q, i) => sq(1 - w[i] / W) / q.df));
+  const F = sum(T.map((q, i) => w[i] * sq(q.mean - centre))) / (k - 1) / (1 + 2 * (k - 2) / (k * k - 1) * A), df1 = k - 1, df2 = (k * k - 1) / (3 * A), pairs = [];
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) { const { se, df } = pool([T[i], T[j]].map(q => ({ v: sq(q.se), df: q.df }))), d = T[i].mean - T[j].mean; pairs.push({ i, j, d, se, df, t: d / se, raw: tTwoTail(d / se, df) }); }
+  return { T, all: { F, df1, df2, raw: fTail(F, df1, df2) }, pairs: holm(pairs) };
+}
+// Whole curves: the F test for functional data (Shen and Faraway, 2004). Each flock is one curve, read at the same ages; between treatments against
+// between flocks, integrated over the period. The degrees of freedom are multiplied by the number of independent ways in which the flocks vary (k).
+function functional(G) { // G: per treatment, the curves of its flocks as lists of values
+  const all = G.flat(), n = all.length, g = G.length, m = all[0].length, mean = L => Array.from({ length: m }, (_, x) => sum(L, c => c[x]) / L.length), M = mean(all), E = [], dot = (a, b) => sum(a.map((v, x) => v * b[x])); let between = 0;
+  for (const L of G) { const c = mean(L); between += L.length * sum(c.map((v, x) => sq(v - M[x]))); for (const q of L) E.push(q.map((v, x) => v - c[x])); }
+  const within = sum(E, e => dot(e, e)), least = 1e-18 * sum(all, c => dot(c, c)); if (between + within <= least) return { same: true }; if (within <= least || n <= g) return null; // nothing varies between flocks: no error to compare with
+  const k = sq(within) / sum(E, a => sum(E, b => sq(dot(a, b)))), F = between / (g - 1) / (within / (n - g)), df1 = (g - 1) * k, df2 = (n - g) * k; return { F, df1, df2, raw: fTail(F, df1, df2) };
+}
+// G: per treatment, [{ f, from, to }] of its flocks. Compared over the ages all of them have; same: identical data everywhere.
+export function flockCurves(G) {
+  const L = G.flat(), lo = Math.max(...L.map(q => q.from)), hi = Math.min(...L.map(q => q.to)); if (!(hi > lo)) return { lo, hi, all: null, pairs: [] };
+  const V = G.map(g => g.map(q => Array.from({ length: 61 }, (_, i) => q.f(lo + (hi - lo) * i / 60)))), all = functional(V), pairs = []; if (all?.same) return { lo, hi, same: true, all: null, pairs };
+  for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++) { const q = functional([V[i], V[j]]); if (q) pairs.push({ i, j, ...q }); }
+  holm(pairs.filter(q => !q.same)); return { lo, hi, all, pairs };
+}

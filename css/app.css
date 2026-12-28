@@ -152,6 +152,9 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 .st-pairs td small { display: block; font-size: var(--t1); font-weight: 400; color: var(--ink-2); } .st-pairs td { vertical-align: top; } .st-l { font-weight: 700; padding-left: .35rem; }
 #tests td.l { white-space: normal; } .st-long { max-height: 480px; overflow: auto; } .st-long thead th { position: sticky; top: 0; background: var(--paper); }
 #tests details p { margin-top: .5rem; max-width: 76ch; }
-@media (max-width: 640px) { #tests .t { font-size: .84rem; } #tests .st-w { white-space: normal; } #tests .st-pairs .st-w { min-width: 3.6rem; } #tests .t thead th { hyphens: auto; } }
-@media (max-width: 1500px) { #tests .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { #tests .t { font-size: .84rem; } #tests .st-pairs .st-w { min-width: 3.6rem; } #tests .t thead th { hyphens: auto; } }
+@media (max-width: 1500px) { #tests .two, #compare .two { grid-template-columns: minmax(0, 1fr); } }
 @media print { .st-long { max-height: none; overflow: visible; } }
+.warn p + p { margin-top: .35rem; } .warn .link { color: inherit; padding: 0; } #tests .st-out { margin-top: .6rem; } #tests .st-key { margin-top: 1.2rem; } #tests .legend { padding: 0; } #tests .legend + .fits { margin-top: .9rem; } .inputs .link[data-addlot] { padding-bottom: 0; }
+#tests .t .st-w { white-space: normal; } #tests .st-pairs th.st-w { min-width: 5.5rem; overflow-wrap: anywhere; }
+@media (max-width: 640px) { #tests .st-pairs th.st-w { min-width: 4.2rem; } }
