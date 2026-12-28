@@ -213,7 +213,7 @@ const treatments = () => { const seen = new Map(); S.sc[key()].forEach((s, i) =>
 let testing; // the statistical comparison comes after the rest, so that typing is not held up
 function drawTests() {
   clearTimeout(testing); const names = S.sc[key()].map((_, i) => title(i)), dashes = names.map((_, i) => dashOf(i)); // as they are now: a scenario may be removed while the tests are computed
-  testing = setTimeout(() => import('./estatistica.js').then(m => m.draw({ box: $('#tests'), repbox: $('#fl-reps'), R, key: key(), at: at(), lang: S.lang, dash: i => dashes[i], t, num, money, age, name: i => names[i], treatments: treatments(), full: S.sc[key()].length >= MAXSC, hover, heads: ['h_' + eggs(), 'h_f', 'h_m'], xName: t(weekly() ? 'age_w' : 'age_d'), herd: key() === 'leite' })).catch(e => console.error(e)), 150);
+  testing = setTimeout(() => import('./estatistica.js').then(m => m.draw({ box: $('#tests'), repbox: $('#fl-reps'), R, key: key(), at: at(), lang: S.lang, dash: i => dashes[i], t, num, money, age, name: i => names[i], treatments: treatments(), full: S.sc[key()].length >= MAXSC, hover, heads: ['h_' + eggs(), 'h_f', 'h_m'], xName: t(weekly() ? 'age_w' : 'age_d'), herd: key() === 'leite', weekly: weekly() })).catch(e => console.error(e)), 150);
 }
 const on = (r, n) => r.days[n - r.days[0]?.age]; // the day of an age: carcass and cuts start at the first weight with known yields
 const plot = (id, html) => `<div class="plot" id="${id}">${html}<div class="tip" aria-hidden="true"></div></div>`;

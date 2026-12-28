@@ -73,8 +73,9 @@ export function spread(c, pts) {
   const df = n - Q.length; return df > 0 ? { q: Q, u: T.map(t => x => { const a = row(x); return sum(t.map((z, i) => z * a[i])); }), s2: sse(c, pts) / df, df } : null;
 }
 // How the profit at the best age answers to an error in each point of each series. run(curves): the flock simulated with these curves, those of lean().
+// best: that day, or a function that reads another number from the flock simulated.
 export function profitError(run, curves, points, best) {
-  const at = q => run(q).days.find(d => d.age === best.age)?.profit, out = {}, here = at(curves); if (here === undefined) return null;
+  const read = typeof best === 'function' ? best : r => r.days.find(d => d.age === best.age)?.profit, at = q => read(run(q)), out = {}, here = at(curves); if (here === undefined) return null;
   for (const c of ['w', 'f', 'm']) {
     const g = spread(curves[c], points[c]); if (!g) return null; const { s2, df } = g, h = Math.sqrt(s2), w = new Array(points[c].length).fill(0);
     if (h > 0) for (const [d, u] of g.u.entries()) {
