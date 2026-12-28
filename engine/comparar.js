@@ -81,7 +81,11 @@ export function profitError(run, curves, points, best) {
       const move = z => at({ ...curves, [c]: { at: x => value(curves[c], x) + z * u(x) } }), up = move(h) ?? here, down = move(-h) ?? here, slope = (up - down) / (2 * h); // where a move leaves the range of the yields, the slope is that of one side only
       if (!Number.isFinite(slope)) return null; g.q[d].forEach((z, r) => { w[r] += slope * z; });
     }
-    out[c] = { id: points[c].join(';'), w, s2, df };
+    const v = weights([points[c]]); out[c] = { id: points[c].join(';'), w, s2, df }; if (!v) continue;
+    // The curve is the same, but each point moves it by its own error, larger where the values of an age vary more: variance = s2 × h². s2 is what gives the
+    // sum of squares of this curve on average, and the degrees of freedom are Satterthwaite's; both are the usual ones when h is 1.
+    const H = points[c].map(p => sq(v.h(p[0]))), far = H.map((_, r) => 1 - sum(g.q, q => sq(q[r]))), mean = sum(H.map((z, r) => z * far[r])), spreadOf = sum(H.map((z, r) => z * z * (2 * far[r] - 1))) + sum(g.q, a => sum(g.q, b => sq(sum(H.map((z, r) => z * a[r] * b[r])))));
+    out[c] = { ...out[c], w: w.map((z, r) => z * Math.sqrt(H[r])), s2: s2 * df / mean, df: mean * mean / spreadOf };
   }
   return out;
 }
