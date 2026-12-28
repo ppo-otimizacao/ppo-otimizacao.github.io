@@ -50,7 +50,8 @@ function curves(k, i) {
 }
 function result(k, i) {
   const s = S.sc[k][i], c = curves(k, i), zero = k in MORE || k === 'frango' ? [] : c.pts[0].filter(p => p[1] <= 0);
-  return { s, c, ...simulate({ ...s, ...(cutUp(s) ? { worth: kg => worthOf(s, kg), work: kg => workOf(s, kg) } : {}), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: zero.length ? zero.at(-1)[0] : 0, last: s.own || k in MORE ? c.last : undefined }, { w: c.w.best, f: c.f.best, m: c.m.best }) };
+  const run = q => simulate({ ...s, ...(cutUp(s) ? { worth: kg => worthOf(s, kg), work: kg => workOf(s, kg) } : {}), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: zero.length ? zero.at(-1)[0] : 0, last: s.own || k in MORE ? c.last : undefined }, q);
+  return { s, c, run, ...run({ w: c.w.best, f: c.f.best, m: c.m.best }) };
 }
 
 /* what is kept: only plausible numbers are read back, from the browser or from a link */
@@ -106,7 +107,7 @@ function drawInputs() {
 const mark = (el, msg, box) => { el.toggleAttribute('aria-invalid', false); if (msg) el.setAttribute('aria-invalid', 'true'); $(box).textContent = msg ? `${msg} ${t('e_keep')}` : ''; };
 function typed(el) {
   const s = cur(), id = el.dataset.in;
-  if (el.id === 'name') { s.name = el.value === given(at()) ? '' : el.value; keep(); return drawCompare(); }
+  if (el.id === 'name') { s.name = el.value === given(at()) ? '' : el.value; keep(); drawTests(); return drawCompare(); }
   if (id === 'price') { const v = number(el.value), ok = fin(v, 1e-9, 1e9); if (ok) s.price = v; mark(el, ok ? '' : t('e_num'), '#price-e'); }
   if (id?.startsWith('s-')) { const q = id.slice(2), v = number(el.value), ok = fin(v, q === 'carcass' ? 1e-9 : 0, 1e9); if (ok) s.sale[q] = v; mark(el, ok ? '' : t(q === 'carcass' ? 'e_num' : 'e_zero'), `#${id}-e`); }
   if (id === 'birds') { const v = whole(el.value), ok = fin(v, 1, 1e10); if (ok) s.birds = v; mark(el, ok ? '' : t('e_num'), '#birds-e'); }
@@ -169,11 +170,16 @@ function applyMarket() {
 /* results */
 let R = [];
 const left = (vals, f) => Math.round(18 + 7.3 * Math.max(...vals.map(v => f(v).length)));
-function drawResults() { R = S.sc[key()].map((_, i) => result(key(), i)); drawAnswer(); drawCompare(); drawDays(); drawFlock(); }
+function drawResults() { R = S.sc[key()].map((_, i) => result(key(), i)); drawAnswer(); drawCompare(); drawDays(); drawFlock(); drawTests(); }
+let testing; // the statistical comparison comes after the rest, so that typing is not held up
+function drawTests() {
+  clearTimeout(testing);
+  testing = setTimeout(() => import('./estatistica.js').then(m => m.draw({ box: $('#tests'), R, key: key(), at: at(), lang: S.lang, dash: DASH, t, num, money, name, hover, heads: ['h_' + eggs(), 'h_f', 'h_m'], xName: t(weekly() ? 'age_w' : 'age_d'), herd: key() === 'leite' })).catch(e => console.error(e)), 150);
+}
 const on = (r, n) => r.days[n - r.days[0]?.age]; // the day of an age: carcass and cuts start at the first weight with known yields
 const plot = (id, html) => `<div class="plot" id="${id}">${html}<div class="tip" aria-hidden="true"></div></div>`;
 function hover(id, s, ages, body, dots) { // the ages follow the pointer; the table below holds the same numbers
-  const box = $('#' + id), hit = box.querySelector('.c-hit'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
+  const box = typeof id === 'string' ? $('#' + id) : id, hit = box.querySelector('.c-hit'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
   const off = () => { tip.classList.remove('on'); cross.innerHTML = ''; };
   hit.onpointerdown = hit.onpointermove = e => {
     const r = box.querySelector('svg').getBoundingClientRect(), x = (e.clientX - r.left) * s.W / r.width, a = Math.round(s.x0 + (x - s.m.l) / (s.W - s.m.l - s.m.r) * (s.x1 - s.x0)), n = Math.min(ages.at(-1), Math.max(ages[0], a)), X = s.sx(n);
@@ -309,7 +315,7 @@ document.addEventListener('paste', e => {
 document.addEventListener('keydown', e => { const el = e.target; if (el.dataset?.r === undefined || !['Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return; e.preventDefault(); $(`[data-r="${+el.dataset.r + (e.key === 'ArrowUp' ? -1 : 1)}"][data-c="${el.dataset.c}"]`)?.focus(); });
 document.addEventListener('pointerdown', e => document.querySelectorAll('.tip.on').forEach(q => { const p = q.parentElement; if (!p.contains(e.target)) { q.classList.remove('on'); p.querySelector('.cross').innerHTML = ''; } }));
 $('#inputs').addEventListener('submit', e => e.preventDefault());
-let width = innerWidth, rz; addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(rz); rz = setTimeout(() => { drawAnswer(); drawCompare(); drawFlock(); }, 120); });
+let width = innerWidth, rz; addEventListener('resize', () => { if (innerWidth === width) return; width = innerWidth; clearTimeout(rz); rz = setTimeout(() => { drawAnswer(); drawCompare(); drawFlock(); drawTests(); }, 120); });
 
 /* "Como usar": the step-by-step guide, loaded when asked for */
 $('#howto')?.addEventListener('click', () => import('./guide.js').then(g => g.open(S.lang, key())));

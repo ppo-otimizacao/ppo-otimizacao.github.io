@@ -145,3 +145,13 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 @media (max-width: 640px) { .mk-r .seg { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); } .mk-r .seg button { grid-column: span 2; } .mk-r .seg button:nth-child(-n + 2) { grid-column: span 3; } .mk-in { grid-template-columns: minmax(0, 1fr); } .mk-foot .btn { flex: 1; min-height: 44px; padding: 0 .6rem; } }
 @media print { #market, .mkbox { display: none; } }
 @media (max-width: 360px) { .phases tbody th { font-size: var(--t1); hyphens: auto; overflow-wrap: anywhere; } .phases td .box input { min-width: 4.4ch; padding: 0 .4rem; } .phases thead th { hyphens: auto; } }
+
+/* statistical comparison of the scenarios (js/estatistica.js) */
+.st-say { margin-top: .6rem; padding: 0; list-style: none; max-width: 76ch; font-size: var(--t3); } .st-say li + li { margin-top: .2rem; }
+#tests h3 { margin-top: 1.6rem; } #tests .fits h3 { margin-top: 0; } #tests .t { margin-top: .5rem; } #tests .two > div > h3 { margin-top: 1.25rem; }
+.st-pairs td small { display: block; font-size: var(--t1); font-weight: 400; color: var(--ink-2); } .st-pairs td { vertical-align: top; } .st-l { font-weight: 700; padding-left: .35rem; }
+#tests td.l { white-space: normal; } .st-long { max-height: 480px; overflow: auto; } .st-long thead th { position: sticky; top: 0; background: var(--paper); }
+#tests details p { margin-top: .5rem; max-width: 76ch; }
+@media (max-width: 640px) { #tests .t { font-size: .84rem; } #tests .st-w { white-space: normal; } #tests .st-pairs .st-w { min-width: 3.6rem; } #tests .t thead th { hyphens: auto; } }
+@media (max-width: 1500px) { #tests .two { grid-template-columns: minmax(0, 1fr); } }
+@media print { .st-long { max-height: none; overflow: visible; } }

@@ -1,4 +1,5 @@
-import { value } from './fit.js';
+import { value as rational } from './fit.js';
+const value = (c, x) => c.at ? c.at(x) : rational(c, x); // a curve moved by its error (engine/comparar.js) comes as a function
 // One flock, day by day (broilers) or week by week (layers), with the workbook's formulas.
 // in: { price, birds, op (%), phases [[last age, feed price]], unit: units sold per priced unit (12 for the dozen), start: first age with production,
 // buy: price paid per animal, sold: true when the product leaves every week (milk) and not with the animal at the end,

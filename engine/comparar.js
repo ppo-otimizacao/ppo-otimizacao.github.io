@@ -1,0 +1,92 @@
+// Statistical comparison of the scenarios.
+// Curves (weight, eggs or milk; feed; mortality): does one curve describe two flocks as well as one curve for each? The extra sum of squares
+//   gives the F, with the same Narushin-Takma model for all of them; the model is the one with the lowest sum of AICc.
+// Highest profit: the error of the three curves is carried to the profit (delta method). Every pair is tested by Student's t with the degrees of
+//   freedom of Welch and Satterthwaite. Scenarios that share the data of a series share its error too, which leaves the difference between them.
+//   The page draws the curve of highest R², the workbook's rule. With few points it has almost as many parameters as data and is loose between them,
+//   so the error is that of the curve of lowest AICc: in simulated flocks it follows the real spread of the profit, and the other is many times larger.
+// The p of the pairs is adjusted by Holm.
+import { fitDegree, value } from './fit.js';
+import { tTwoTail, tCrit, fTail } from './stats.js';
+
+const sum = (L, f = v => v) => L.reduce((a, v) => a + f(v), 0), sq = v => v * v;
+const sse = (c, pts) => sum(pts, p => sq(p[1] - value(c, p[0])));
+
+const aicc = (p, e, k) => { const n = p.length, q = 5 + k; return n > q + 1 ? n * Math.log(Math.max(e, 1e-20 * sum(p, z => sq(z[1])), 1e-300) / n) + 2 * q + 2 * q * (q + 1) / (n - q - 1) : Infinity; };
+// The curve whose error is carried to the profit; with too few points for the AICc, the one with fewest parameters.
+export function lean(pts) { let best = null; for (const k of [1, 2, 3]) { const c = fitDegree(pts, k, 0), v = c && aicc(pts, sse(c, pts), k); if (c && (!best || v < best.v)) best = { c, v }; } return best?.c ?? null; }
+
+export function holm(L) { // L: [{ raw }]; adds p to each
+  let top = 0; [...L].sort((a, b) => a.raw - b.raw).forEach((q, n) => { q.p = top = Math.max(top, Math.min(1, q.raw * (L.length - n))); }); return L;
+}
+// F of one curve for all the flocks against one for each. sets: points of each flock, full: the sum of squares of each one alone.
+function coincide(sets, full, k) {
+  const all = sets.flat(), one = fitDegree(all, k, 0), np = 4 + k, df1 = (sets.length - 1) * np, df2 = all.length - sets.length * np; if (!one || !(df2 > 0)) return null;
+  const e1 = sum(full), extra = Math.max(0, sse(one, all) - e1), least = 1e-20 * sum(all, p => sq(p[1])); // under this, only the rounding of the computer is left
+  const F = extra <= least ? 0 : extra / df1 / (Math.max(e1, least) / df2); return { F, df1, df2, raw: fTail(F, df1, df2) };
+}
+// One series in all the scenarios. sets: [[age, value]...] of each one. A generator: it stops after each fit, so the page can breathe.
+// group: the scenarios with the same data share a number. pair(i, j): the test of two scenarios, or null when they have the same data.
+export function* seriesTests(sets) {
+  const ids = sets.map(p => p.join(';')), names = [...new Set(ids)], group = ids.map(s => names.indexOf(s)), own = names.map(s => sets[ids.indexOf(s)]), m = own.length;
+  if (m < 2) return { group, model: 0, all: null, pair: () => null };
+  let best = null;
+  for (const k of [1, 2, 3]) {
+    const np = 4 + k, full = []; for (const p of own) { const c = fitDegree(p, k, 0); yield; if (!c) break; full.push(sse(c, p)); } if (full.length < m) continue;
+    const score = sum(own.map((p, a) => aicc(p, full[a], k)));
+    if (!best || score < best.score) best = { k, full, score };
+  }
+  if (!best) return { group, model: 0, all: null, pair: () => null };
+  const { k, full } = best, tests = []; for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) { const q = coincide([own[a], own[b]], [full[a], full[b]], k); yield; if (q) tests.push({ a, b, ...q }); }
+  holm(tests); const all = m === 2 ? tests[0] ?? null : coincide(own, full, k);
+  return { group, model: k, all, pair: (i, j) => tests.find(q => q.a === Math.min(group[i], group[j]) && q.b === Math.max(group[i], group[j])) ?? null };
+}
+
+// The directions in which the data let a fitted curve move: u[d](x), orthonormal over the points (q[d] holds them there), and the variance of the points.
+export function spread(c, pts) {
+  const k = c.den.length - 1, xs = pts.map(p => p[0]), lo = Math.min(...xs), hi = Math.max(...xs), mid = (lo + hi) / 2, half = (hi - lo) / 2;
+  const row = x => { const v = (x - mid) / half, q = c.den.reduce((a, z) => a * x + z, 0), f = value(c, x); return [1 / q, v / q, v * v / q, v ** 3 / q, ...Array.from({ length: k }, (_, j) => f * v ** (j + 1) / q)]; };
+  const A = xs.map(row), Q = [], T = [], n = xs.length, m = 4 + k;
+  for (let j = 0; j < m; j++) {
+    const v = A.map(a => a[j]), t = new Array(m).fill(0), size = Math.hypot(...v); t[j] = 1; if (!(size > 0)) continue;
+    for (let twice = 0; twice < 2; twice++) Q.forEach((q, i) => { const d = sum(q.map((z, r) => z * v[r])); for (let r = 0; r < n; r++) v[r] -= d * q[r]; for (let r = 0; r < m; r++) t[r] -= d * T[i][r]; });
+    const s = Math.hypot(...v); if (!(s > 1e-9 * size)) continue; // the data cannot tell this parameter from the others: the curve does not move with it
+    Q.push(v.map(z => z / s)); T.push(t.map(z => z / s));
+  }
+  const df = n - Q.length; return df > 0 ? { q: Q, u: T.map(t => x => { const a = row(x); return sum(t.map((z, i) => z * a[i])); }), s2: sse(c, pts) / df, df } : null;
+}
+// How the profit at the best age answers to an error in each point of each series. run(curves): the flock simulated with these curves, those of lean().
+export function profitError(run, curves, points, best) {
+  const at = q => run(q).days.find(d => d.age === best.age)?.profit, out = {}, here = at(curves); if (here === undefined) return null;
+  for (const c of ['w', 'f', 'm']) {
+    const g = spread(curves[c], points[c]); if (!g) return null; const { s2, df } = g, h = Math.sqrt(s2), w = new Array(points[c].length).fill(0);
+    if (h > 0) for (const [d, u] of g.u.entries()) {
+      const move = z => at({ ...curves, [c]: { at: x => value(curves[c], x) + z * u(x) } }), up = move(h) ?? here, down = move(-h) ?? here, slope = (up - down) / (2 * h); // where a move leaves the range of the yields, the slope is that of one side only
+      if (!Number.isFinite(slope)) return null; g.q[d].forEach((z, r) => { w[r] += slope * z; });
+    }
+    out[c] = { id: points[c].join(';'), w, s2, df };
+  }
+  return out;
+}
+const pool = V => { const v = sum(V, q => q.v); return { se: Math.sqrt(v), df: v > 0 ? v * v / sum(V, q => q.v * q.v / q.df) : Infinity }; };
+export const profitSE = e => pool(Object.values(e).map(q => ({ v: q.s2 * sum(q.w, sq), df: q.df })));
+export const interval = (mean, { se, df }) => { const e = se > 0 ? tCrit(df) * se : 0; return [mean - e, mean + e]; };
+
+// L: [{ profit, error }], error from profitError(). Every pair i < j: difference, standard error, df, t and p; same: nothing differs between them.
+export function profitTests(L) {
+  const pairs = []; for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+    const a = L[i], b = L[j], d = a.profit - b.profit, V = Object.keys(a.error).flatMap(c => { const p = a.error[c], q = b.error[c]; return p.id === q.id ? [{ v: (p.s2 + q.s2) / 2 * sum(p.w.map((z, r) => sq(z - q.w[r]))), df: Math.min(p.df, q.df) }] : [p, q].map(z => ({ v: z.s2 * sum(z.w, sq), df: z.df })); });
+    const { se, df } = pool(V), tiny = 1e-9 * Math.max(Math.abs(a.profit), Math.abs(b.profit)); pairs.push(se <= tiny ? { i, j, d, se: 0, df, same: Math.abs(d) <= tiny, raw: Math.abs(d) <= tiny ? 1 : 0 } : { i, j, d, se, df, t: d / se, raw: tTwoTail(d / se, df) });
+  }
+  holm(pairs.filter(q => !q.same)); for (const q of pairs) q.p ??= 1; return pairs;
+}
+// Compact letters, as in PPFM: a set is split in two whenever it holds a pair that differs, and sets inside another one are dropped.
+export function letters(means, differ) {
+  const k = means.length; let S = [new Set(means.keys())];
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) if (differ(i, j)) {
+    S = S.flatMap(s => s.has(i) && s.has(j) ? [new Set([...s].filter(v => v !== i)), new Set([...s].filter(v => v !== j))] : [s]);
+    S = S.filter((s, a) => !S.some((z, b) => a !== b && [...s].every(v => z.has(v)) && (z.size > s.size || b < a)));
+  }
+  const top = s => Math.max(...[...s].map(i => means[i])), low = s => Math.min(...[...s].map(i => means[i])); S.sort((a, b) => top(b) - top(a) || low(b) - low(a));
+  return means.map((_, i) => S.map((s, n) => s.has(i) ? String.fromCharCode(97 + n) : '').join(''));
+}

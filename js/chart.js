@@ -11,6 +11,7 @@ const axes = (s, o) => {
   return ty.map(v => `<line class="${v === 0 ? 'c-axis' : 'c-grid'}" x1="${m.l}" x2="${W - m.r}" y1="${r1(s.sy(v))}" y2="${r1(s.sy(v))}"/><text class="c-text" text-anchor="end" x="${m.l - 8}" y="${r1(s.sy(v)) + 4}">${esc(o.num(v))}</text>`).join('')
     + tx.map(v => `<text class="c-text" text-anchor="middle" x="${r1(s.sx(v))}" y="${H - m.b + 20}">${v}</text>`).join('') + `<text class="c-name" text-anchor="end" x="${W - m.r}" y="${H - 4}">${esc(o.xName)}</text>`;
 };
+const gutter = (ys, num) => Math.max(46, ...ticks(Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1, 4).map(v => Math.round(12 + 7.3 * num(v).length))); // room for the longest number of the axis
 const line = (P, s) => 'M' + P.map(([x, y]) => r1(s.sx(x)) + ' ' + r1(s.sy(y))).join('L');
 const open = (W, H, label) => `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(label)}">`;
 const layer = s => `<g class="cross"></g><rect class="c-hit" x="${s.m.l}" y="${s.m.t}" width="${s.W - s.m.l - s.m.r}" height="${s.H - s.m.t - s.m.b}"/>`;
@@ -43,6 +44,15 @@ export function profitChart(o) { // series [{ name, days, best, on, dash }], W, 
 }
 // Measured points and the fitted curve.
 export function fitChart(o) { // points, f, W, H, num, xName, label, end
-  const { W, H } = o, C = Array.from({ length: 121 }, (_, i) => { const x = o.points[0][0] + (o.end - o.points[0][0]) * i / 120; return [x, o.f(x)]; }), ys = [...o.points, ...C].map(p => p[1]), s = frame(W, H, { l: 46, r: 10, t: 10, b: 40 }, 0, o.end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1);
+  const { W, H } = o, C = Array.from({ length: 121 }, (_, i) => { const x = o.points[0][0] + (o.end - o.points[0][0]) * i / 120; return [x, o.f(x)]; }), ys = [...o.points, ...C].map(p => p[1]), s = frame(W, H, { l: gutter(ys, o.num), r: 10, t: 10, b: 40 }, 0, o.end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1);
   return `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${o.points.map(p => `<circle class="pt" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${o.points.length > 30 ? 2.5 : 4}"/>`).join('')}<path class="l-fit" d="${line(C, s)}"/></svg>`;
+}
+// One series in all the scenarios: the fitted curves, with the number of each one at its end. Curves that end together share a label: "1–3, 8".
+const runs = L => L.sort((a, b) => a - b).reduce((R, n) => { const r = R.at(-1); if (r && n === r[1] + 1) r[1] = n; else R.push([n, n]); return R; }, []).map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`).join(', ');
+export function curvesChart(o) { // series [{ n, f, from, to, on, dash }], W, H, num, xName, label
+  const { W, H } = o, L = o.series.map(q => ({ ...q, P: Array.from({ length: 121 }, (_, i) => { const x = q.from + (q.to - q.from) * i / 120; return [x, q.f(x)]; }) })), ys = L.flatMap(q => q.P.map(p => p[1])), end = Math.max(...L.map(q => q.to)), ends = [];
+  const at = r => frame(W, H, { l: gutter(ys, o.num), r, t: 10, b: 40 }, 0, end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1), h = at(0);
+  for (const q of L) { const y = h.sy(q.P.at(-1)[1]), k = ends.find(e => e.to === q.to && Math.abs(e.y0 - y) < 4); if (k) k.n.push(q.n); else ends.push({ to: q.to, y, y0: y, n: [q.n] }); }
+  for (const e of ends) e.n = runs(e.n); const s = at(Math.min(90, 12 + Math.round(7.4 * Math.max(...ends.map(e => e.n.length)))));
+  return { s, svg: `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${L.slice().sort((a, b) => a.on - b.on).map(q => `<path class="l-sc${q.on ? ' on' : ''}" stroke-dasharray="${q.dash}" d="${line(q.P, s)}"/>`).join('')}${spread(ends, 15, s.m.t + 4, H - s.m.b - 2).map(e => `<text class="c-end" x="${r1(s.sx(e.to) + 6)}" y="${r1(e.y) + 4}">${e.n}</text>`).join('')}${layer(s)}</svg>` };
 }
