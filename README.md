@@ -10,7 +10,7 @@ Suínos e bovinos seguem o mesmo método, com dados publicados, e não fazem par
 
 Dados repetidos: a mesma idade em várias linhas (transversais) entra inteira na curva; cada box ou animal acompanhado (longitudinais) ocupa três colunas da tabela e tem curva e lucro próprios. `arrange`, em `js/parse.js`, reconhece as formas de colar do Excel.
 
-Cada programa tem dois exemplos, com cenários e comparação separados. O Exemplo 2 traz: frango em aviário convencional e climatizado (tese de Freitas, 2025), Hy-Line W-80 e Brown, PIC337 e TN Tempo, novilha zebuína e cruzado castrado (BR-CORTE 2023), Girolando e Jersey. São gerados por `node tools/exemplos.mjs`, que traz as fontes.
+Cada programa tem dois exemplos na lista Abrir um exemplo. O escolhido entra no lugar dos cenários da página. O segundo traz: frango em aviário convencional e climatizado (tese de Freitas, 2025), Hy-Line W-80 e Brown, PIC337 e TN Tempo, novilha zebuína e cruzado castrado (BR-CORTE 2023), Girolando e Jersey. São gerados por `node tools/exemplos.mjs`, que traz as fontes.
 
 Preços de mercado por estado: `js/mercado.js` lê as cotações do site PPFR (`dados/mercado.json`, atualizado aos sábados pelo repositório `ppfr-racoes`) e converte milho, farelo e óleo de soja em preço de ração por fase, com a composição das rações do exemplo. As fontes e o método estão nos comentários.
 
