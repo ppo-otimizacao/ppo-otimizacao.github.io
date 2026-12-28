@@ -3,6 +3,7 @@ import { value } from './fit.js';
 // in: { price, birds, op (%), phases [[last age, feed price]], unit: units sold per priced unit (12 for the dozen), start: first age with production,
 // buy: price paid per animal, sold: true when the product leaves every week (milk) and not with the animal at the end,
 // worth: money per bird at a live weight, for broilers sold as carcass or in cuts; null where the yields are not known, and that age is left out,
+// work: money per bird at a live weight for slaughter and cutting, charged on the birds sold and not raised by the operating cost,
 // last: last age measured. The curves are not carried beyond it, except in the workbook's own examples }
 export function simulate(s, curves) {
   const end = Math.min(s.phases.at(-1)[0], s.last ?? Infinity), days = []; let feedBefore = null, feedMoney = 0, madeBefore = 0, milked = 0;
@@ -12,7 +13,7 @@ export function simulate(s, curves) {
     feedMoney += alive * eaten * s.phases.find(p => age <= p[0])[1];
     const made = age < s.start ? 0 : Math.max(0, value(curves.w, age)), amount = s.sold ? milked += alive * (made - madeBefore) : alive * made; madeBefore = made;
     const worth = s.worth?.(made); if (worth === null) continue; // the birds have eaten up to here all the same
-    const revenue = s.worth ? alive * worth : amount * s.price / s.unit, cost = feedMoney * (1 + s.op / 100) + (s.buy ?? 0) * s.birds;
+    const revenue = s.worth ? alive * worth : amount * s.price / s.unit, cost = feedMoney * (1 + s.op / 100) + (s.buy ?? 0) * s.birds + (s.work ? alive * s.work(made) : 0);
     days.push({ age, amount, alive, mort, made, feed, feedMoney, revenue, cost, profit: revenue - cost });
   }
   if (!days.length) return { days, end };

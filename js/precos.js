@@ -12,6 +12,10 @@ export const PRICES = {
   corte: { price: 395, buy: 5670, feed: [1.05, 1.2] }, // Cepea, São Paulo, Dec 23: 395.20. Feeder steer: Scot, São Paulo, Dec 23, 14.93 per kg × 380 kg. Finishing diet, per kg of dry matter, November: 1.11 (Ponta Agro, Southeast) to 1.25 (USP, São Paulo); adaptation: no quotation, estimated
   leite: { price: 2.62, feed: [1.6, 1.45, 1.3] }, // Cepea, Brazil, the latest one (milk of October). The diet has no quotation: estimated, as before
 };
+// Slaughter of broilers, per kg of carcass, without the live bird. Embrapa (Martins et al., 2007, Documentos 121, table 12): whole birds in a plant of Santa Catarina,
+// labour, packaging, energy, fixed capital and administration, 584.52 per t in August 2006 (589.33 less the interest on working capital) × 3.00, the IPCA to November 2026.
+// No figure was found for cutting and deboning: the first cost of the cuts is the slaughter alone, and the page says so.
+export const SLAUGHTER = 1.75;
 const at = (v, i) => Array.isArray(v) ? v[i] : v;
 export const priced = (k, i, s) => { const { price, buy, feed } = PRICES[k]; return { ...s, price: at(price, i), ...(buy === undefined ? {} : { buy }), phases: s.phases.map((p, j) => [p[0], feed[j]]) }; };
 // Whether the prices kept in a browser are still those of the example `s` as it was before: nobody changed them.
