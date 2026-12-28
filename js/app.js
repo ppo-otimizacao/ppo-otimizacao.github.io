@@ -6,10 +6,17 @@ import { esc, moneyChart, profitChart, fitChart } from './chart.js';
 import { number as parse, rewrite, pasted, whole, cells } from './parse.js';
 import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
 import { simulate } from '../engine/ppo.js';
+import { STRAINS, CUTS, cutsAt, weightRange } from '../engine/cortes.js';
 
 const OLD = { ...BOOK, ...MORE }, DATA = Object.fromEntries(Object.entries(OLD).map(([k, L]) => [k, L.map((s, i) => priced(k, i, s))])); // the workbooks' birds and the animals added after them, at the prices of precos.js
 const $ = s => document.querySelector(s), KEY = 'ppo-1', MAXAGE = 200, MAXROWS = 400, COLS = [1, 2, 3], C = ['w', 'f', 'm'], DASH = ['', '9 6', '2 6', '14 5 2 5', '5 4', '14 4 2 4 2 4'], BASE = [0, 1, 2], MAXSC = 10; // the workbook's three scenarios always stay; more can be added after them
-const example = (key, i) => { const { price, birds, op, buy, yield: y, phases, rows } = DATA[key][i]; return { name: '', price, birds, op, ...(buy === undefined ? {} : { buy }), ...(y === undefined ? {} : { yield: y }), phases: phases.map((p, k) => [...p, k]), rows, own: false, src: i }; };
+// Broilers sold live, as carcass or in cuts (engine/cortes.js, the yields of PPFR). A scenario holds the basis of the price, the strain, the flock (1 males,
+// 2 females, 3 as hatched: the workbook's three scenarios are females, males and as hatched) and the price of the carcass and of each cut.
+// The first prices keep, over the live price entered, the ratios of the São Paulo wholesale market in December 2026 (R$/kg, the example of PPFR,
+// with its sources): live 5.00, carcass 8.24, boneless breast 12.30 and rest 3.00 (both estimated), thigh and drumstick 6.80, wing 12.30.
+const BASES = ['live', 'carcass', 'parts'], PIECES = [...CUTS, 'rest'], SOLD = ['carcass', ...PIECES], MARKET = { carcass: 8.24, breast: 12.3, thigh: 6.8, drum: 6.8, wing: 12.3, rest: 3 };
+const fromLive = p => Object.fromEntries(SOLD.map(q => [q, Math.max(.01, Math.round(p * MARKET[q] / 5 * 100) / 100)]));
+const example = (key, i) => { const { price, birds, op, buy, yield: y, phases, rows } = DATA[key][i]; return { name: '', price, birds, op, ...(buy === undefined ? {} : { buy }), ...(y === undefined ? {} : { yield: y }), phases: phases.map((p, k) => [...p, k]), rows, own: false, src: i, ...(key === 'frango' ? { basis: 'live', strain: 'ross308ap', lot: [2, 1, 3][i], sale: null } : {}) }; };
 const S = { lang: 'pt', animal: 'frango', unit: 'kg', cattle: 'corte', sel: { frango: 0, kg: 1, duzia: 1, suinos: 0, corte: 0, leite: 0 }, sc: Object.fromEntries(Object.keys(DATA).map(k => [k, BASE.map(i => example(k, i))])), all: false, open: false };
 const ANIMALS = ['frango', 'poedeiras', 'suinos', 'bovinos'], key = () => S.animal === 'poedeiras' ? S.unit : S.animal === 'bovinos' ? S.cattle : S.animal, at = () => S.sel[key()], cur = () => S.sc[key()][at()], hens = () => S.animal === 'poedeiras', weekly = () => hens() || key() === 'leite', eggs = () => key() === 'kg' ? 'ekg' : key() === 'duzia' ? 'en' : 'w';
 const li = () => LANGS.indexOf(S.lang), loc = () => ['pt-BR', 'en-US', 'es'][li()], CUR = () => S.lang === 'pt' ? 'R$' : '$';
@@ -21,6 +28,9 @@ const money = (v, d = 0) => (v < 0 && Math.abs(v) >= .5 * 10 ** -d ? '−' : '')
 const short = v => (v < 0 ? '−' : '') + format('short', { notation: 'compact', maximumFractionDigits: 2 }).format(Math.abs(v));
 const age = n => `${n} ${t(weekly() ? (n === 1 ? 'week' : 'weeks') : (n === 1 ? 'day' : 'days'))}`, given = i => i < BASE.length ? NAMES[key()][i][li()] : t('newsc'), name = i => S.sc[key()][i].name.trim() || given(i);
 const field = (v, min = 0) => format('field' + min, { minimumFractionDigits: min, maximumFractionDigits: 10, useGrouping: false }).format(v);
+
+const cutUp = s => s.basis === 'carcass' || s.basis === 'parts', sells = s => s.basis === 'carcass' ? ['carcass'] : PIECES, division = (s, kg) => cutsAt(s.strain, s.lot, kg * 1000); // grams of each part
+const worthOf = (s, kg) => { const g = division(s, kg); return g && sells(s).reduce((sum, q) => sum + g[q] / 1000 * s.sale[q], 0); };
 
 /* calculation: the workbook's own curves for the example data, new ones for data the person entered */
 const cache = new WeakMap(), fitted = new Map(); // each series fitted so far: correcting one column does not fit the other two again
@@ -37,17 +47,21 @@ function curves(k, i) {
 }
 function result(k, i) {
   const s = S.sc[k][i], c = curves(k, i), zero = k in MORE || k === 'frango' ? [] : c.pts[0].filter(p => p[1] <= 0);
-  return { s, c, ...simulate({ ...s, unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: zero.length ? zero.at(-1)[0] : 0, last: s.own || k in MORE ? c.last : undefined }, { w: c.w.best, f: c.f.best, m: c.m.best }) };
+  return { s, c, ...simulate({ ...s, worth: cutUp(s) ? kg => worthOf(s, kg) : undefined, unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / s.yield : 1, sold: k === 'leite', start: zero.length ? zero.at(-1)[0] : 0, last: s.own || k in MORE ? c.last : undefined }, { w: c.w.best, f: c.f.best, m: c.m.best }) };
 }
 
 /* what is kept: only plausible numbers are read back, from the browser or from a link */
 const fin = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
 function clean(o, k, i, kept) {
   const e = example(k, i < BASE.length ? i : BASE.includes(o?.src) ? o.src : 0); if (!o || typeof o !== 'object') return e;
-  if (kept && untouched(o, OLD[k][e.src])) { const { price, buy, phases } = e; o = { ...o, price, buy, phases }; } // the first example's prices, kept by the browser: the new ones take their place
+  if (kept && untouched(o, OLD[k][e.src]) && (!o.sale || SOLD.every(q => o.sale[q] === fromLive(o.price)[q]))) { const { price, buy, phases } = e; o = { ...o, price, buy, phases, ...(o.sale ? { sale: fromLive(price) } : {}) }; } // the first example's prices, kept by the browser: the new ones take their place
   if (typeof o.name === 'string') e.name = o.name.slice(0, 40);
   if (fin(o.price, 1e-9, 1e9)) e.price = o.price; if (fin(o.birds, 1, 1e10)) e.birds = Math.round(o.birds); if (fin(o.op, 0, 1000)) e.op = o.op; if ('buy' in e && fin(o.buy, 0, 1e9)) e.buy = o.buy; if ('yield' in e && fin(o.yield, 1, 100)) e.yield = o.yield;
   if (Array.isArray(o.phases) && o.phases.length && o.phases.length <= 20 && o.phases.every((p, j) => Array.isArray(p) && Number.isInteger(p[0]) && fin(p[0], (o.phases[j - 1]?.[0] ?? 0) + 1, MAXAGE) && fin(p[1], 1e-9, 1e9))) e.phases = o.phases.map(p => [p[0], p[1], Number.isInteger(p[2]) ? p[2] : null]);
+  if (k === 'frango') {
+    if (Object.hasOwn(STRAINS, o.strain)) e.strain = o.strain; if ([1, 2, 3].includes(o.lot)) e.lot = o.lot;
+    if (o.sale && SOLD.every(q => fin(o.sale[q], q === 'carcass' ? 1e-9 : 0, 1e9))) { e.sale = Object.fromEntries(SOLD.map(q => [q, o.sale[q]])); if (BASES.includes(o.basis)) e.basis = o.basis; }
+  }
   if (o.own && Array.isArray(o.rows) && o.rows.length <= MAXROWS && o.rows.every(r => Array.isArray(r) && fin(r[0], 0, MAXAGE) && COLS.every(j => r[j] === null || fin(r[j], 0, 1e6))) && enough(o.rows)) { e.rows = o.rows.map(r => r.slice(0, 4)); e.own = true; }
   return e;
 }
@@ -65,13 +79,21 @@ const decode = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.r
 /* inputs */
 const seg = (list, on, attr, label) => `<div class="seg" role="group" aria-label="${label}">${list.map(([v, n]) => `<button type="button" data-${attr}="${v}" aria-pressed="${v === on}">${esc(n)}</button>`).join('')}</div>`;
 const input = (id, label, v, unit, hint = '') => `<div><label class="lab" for="${id}">${label}</label><div class="box"><input id="${id}" data-in="${id}" inputmode="decimal" autocomplete="off" value="${esc(v)}" aria-describedby="${id}-e${hint ? ` ${id}-h` : ''}"><span>${unit}</span></div><p class="err" id="${id}-e"></p>${hint ? `<p class="hint" id="${id}-h">${hint}</p>` : ''}</div>`;
+const strainName = id => STRAINS[id].name + (STRAINS[id].like ? ` (${t('estimate')})` : ''), lotName = n => t('lot' + n), kgs = v => num(v, 2);
+const rangeOf = s => { const [a, b] = weightRange(s.strain, s.lot); return { a: kgs(a), b: kgs(b), s: STRAINS[s.strain].name }; };
+function saleInputs(s) { // broilers: what the price is for and, for carcass and cuts, what sets the yields
+  const price = s.basis === 'live' ? input('price', t('price_frango'), field(s.price, 2), t('perkg')) : s.basis === 'carcass' ? input('s-carcass', t('price_carcass'), field(s.sale.carcass, 2), t('perkg'))
+    : `<div class="cuts" role="group" aria-label="${t('price_parts')}"><span class="lab">${t('price_parts')}</span>${PIECES.map(q => input('s-' + q, t('p_' + q), field(s.sale[q], 2), t('perkg'))).join('')}</div>`;
+  return `<div><span class="lab">${t('basis')}</span>${seg(BASES.map(b => [b, t('b_' + b)]), s.basis, 'basis', t('basis'))}</div><div class="sale" id="sale">${s.basis === 'live' ? price : `<div><label class="lab" for="strain">${t('strain')}</label><select id="strain" aria-describedby="strain-h">${Object.keys(STRAINS).map(id => `<option value="${id}"${id === s.strain ? ' selected' : ''}>${esc(strainName(id))}</option>`).join('')}</select><p class="hint" id="strain-h">${t(STRAINS[s.strain].like ? 'strainest' : 'strainh')}</p></div>
+    <div><span class="lab">${t('lot')}</span>${seg([2, 1, 3].map(n => [n, lotName(n)]), s.lot, 'lot', t('lot'))}</div>${price}<p class="hint">${t('h_' + s.basis)}</p>`}</div>`;
+}
 const phaseName = p => PHASES[hens() ? 'poedeiras' : key()][p[2]]?.[li()];
 function drawInputs() {
   const s = cur(), k = key(), one = s.phases.length === 1;
   $('#inputs').innerHTML = `${hens() ? `<div><span class="lab">${t('sellby')}</span>${seg([['kg', t('kg')], ['duzia', t('duzia')]], S.unit, 'unit', t('sellby'))}</div>` : S.animal === 'bovinos' ? `<div><span class="lab">${t('cattle')}</span>${seg([['corte', t('corte')], ['leite', t('leite')]], S.cattle, 'cattle', t('cattle'))}</div>` : ''}
     <div><span class="lab">${t('scenario')}</span>${seg(S.sc[k].map((_, i) => [i, i + 1]), at(), 'sc', t('scenario'))}${S.sc[k].length < MAXSC ? `<button type="button" class="link" id="addsc">${t('addsc')}</button>` : `<p class="hint">${t('maxsc', { n: MAXSC })}</p>`}</div>
     <div><label class="lab" for="name">${t('name')}</label><div class="box"><input id="name" maxlength="40" autocomplete="off" value="${esc(name(at()))}"></div></div>
-    ${input('price', t('price_' + k), field(s.price, 2), t(k === 'duzia' ? 'perdz' : 'perkg'))}${s.yield === undefined ? '' : input('yield', t('yield'), field(s.yield), '%')}${input('birds', t('birds'), num(s.birds), t('ofbirds'))}${s.buy === undefined ? '' : input('buy', t('buy'), field(s.buy, 2), t('perhead'))}${input('op', t('op'), field(s.op), t('opu'), t('oph'))}
+    ${k === 'frango' ? saleInputs(s) : input('price', t('price_' + k), field(s.price, 2), t(k === 'duzia' ? 'perdz' : 'perkg'))}${s.yield === undefined ? '' : input('yield', t('yield'), field(s.yield), '%')}${input('birds', t('birds'), num(s.birds), t('ofbirds'))}${s.buy === undefined ? '' : input('buy', t('buy'), field(s.buy, 2), t('perhead'))}${input('op', t('op'), field(s.op), t('opu'), t('oph'))}
     <fieldset><legend class="lab">${t('feed')}</legend><table class="phases"><thead><tr><th scope="col">${t('phase')}</th><th scope="col">${t(weekly() ? 'until_w' : 'until_d')}</th><th scope="col">${t('feedprice')}</th><td></td></tr></thead><tbody>
     ${s.phases.map((p, i) => { const n = phaseName(p) ?? `${t('phase')} ${i + 1}`; return `<tr><th scope="row">${n}</th><td><div class="box"><input inputmode="numeric" autocomplete="off" data-ph="${i}" data-j="0" aria-label="${n}, ${t(weekly() ? 'until_w' : 'until_d')}" value="${p[0]}"></div></td><td><div class="box"><input inputmode="decimal" autocomplete="off" data-ph="${i}" data-j="1" aria-label="${n}, ${t('feedprice')}" value="${field(p[1], 2)}"></div></td><td>${one ? '' : `<button type="button" class="x" data-del="${i}" aria-label="${t('delphase', { n: i + 1 })}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`}</td></tr>`; }).join('')}
     </tbody></table><p class="err" id="ph-e" role="alert"></p>${s.phases.length < 20 && s.phases.at(-1)[0] < MAXAGE ? `<button type="button" class="link" id="addph">${t('addphase')}</button>` : ''}</fieldset>
@@ -82,6 +104,7 @@ function typed(el) {
   const s = cur(), id = el.dataset.in;
   if (el.id === 'name') { s.name = el.value === given(at()) ? '' : el.value; keep(); return drawCompare(); }
   if (id === 'price') { const v = number(el.value), ok = fin(v, 1e-9, 1e9); if (ok) s.price = v; mark(el, ok ? '' : t('e_num'), '#price-e'); }
+  if (id?.startsWith('s-')) { const q = id.slice(2), v = number(el.value), ok = fin(v, q === 'carcass' ? 1e-9 : 0, 1e9); if (ok) s.sale[q] = v; mark(el, ok ? '' : t(q === 'carcass' ? 'e_num' : 'e_zero'), `#${id}-e`); }
   if (id === 'birds') { const v = whole(el.value), ok = fin(v, 1, 1e10); if (ok) s.birds = v; mark(el, ok ? '' : t('e_num'), '#birds-e'); }
   if (id === 'buy') { const v = number(el.value), ok = fin(v, 0, 1e9); if (ok) s.buy = v; mark(el, ok ? '' : t('e_zero'), '#buy-e'); }
   if (id === 'yield') { const v = number(el.value), ok = fin(v, 1, 100); if (ok) s.yield = v; mark(el, ok ? '' : t('e_yield'), '#yield-e'); }
@@ -99,39 +122,50 @@ function typed(el) {
 let R = [];
 const left = (vals, f) => Math.round(18 + 7.3 * Math.max(...vals.map(v => f(v).length)));
 function drawResults() { R = S.sc[key()].map((_, i) => result(key(), i)); drawAnswer(); drawCompare(); drawDays(); drawFlock(); }
+const on = (r, n) => r.days[n - r.days[0]?.age]; // the day of an age: carcass and cuts start at the first weight with known yields
 const plot = (id, html) => `<div class="plot" id="${id}">${html}<div class="tip" aria-hidden="true"></div></div>`;
-function hover(id, s, days, body, dots) { // the ages follow the pointer; the table below holds the same numbers
+function hover(id, s, ages, body, dots) { // the ages follow the pointer; the table below holds the same numbers
   const box = $('#' + id), hit = box.querySelector('.c-hit'), tip = box.querySelector('.tip'), cross = box.querySelector('.cross');
   const off = () => { tip.classList.remove('on'); cross.innerHTML = ''; };
   hit.onpointerdown = hit.onpointermove = e => {
-    const r = box.querySelector('svg').getBoundingClientRect(), x = (e.clientX - r.left) * s.W / r.width, a = Math.round(s.x0 + (x - s.m.l) / (s.W - s.m.l - s.m.r) * (s.x1 - s.x0)), n = Math.min(days, Math.max(1, a)), X = s.sx(n);
+    const r = box.querySelector('svg').getBoundingClientRect(), x = (e.clientX - r.left) * s.W / r.width, a = Math.round(s.x0 + (x - s.m.l) / (s.W - s.m.l - s.m.r) * (s.x1 - s.x0)), n = Math.min(ages.at(-1), Math.max(ages[0], a)), X = s.sx(n);
     cross.innerHTML = `<line x1="${X}" x2="${X}" y1="${s.m.t}" y2="${s.H - s.m.b}"/>${dots(n).map(v => `<circle cx="${X}" cy="${s.sy(v)}" r="5"/>`).join('')}`;
     tip.innerHTML = `<b>${age(n)}</b>${body(n)}`; tip.classList.add('on'); const w = tip.offsetWidth, px = X * r.width / s.W; tip.style.transform = `translate(${Math.max(0, px + 14 + w > r.width ? px - w - 14 : px + 14)}px, ${s.m.t + 4}px)`;
   };
   hit.onpointerleave = e => { if (e.pointerType !== 'touch') off(); }; hit.onpointercancel = off; // a finger lifts to read: the values stay until the next touch
 }
 function drawAnswer() {
-  const r = R[at()], b = r.best, k = key(), s = r.s, box = $('#answer'), good = b.profit > 0, period = s.phases.at(-1)[0], notes = [];
-  if (good && !weekly() && b.age <= s.phases[0][0] && r.end > s.phases[0][0]) notes.push(t('early')); else if (good && r.atEnd) notes.push(t('atend', { a: age(b.age) }));
+  const r = R[at()], b = r.best, k = key(), s = r.s, box = $('#answer');
+  if (!b) { $('#now').textContent = t('noyield'); box.innerHTML = `<h1>${t('noyield')}</h1><p class="under">${esc(name(at()))}. ${t('noyieldd', { ...rangeOf(s), w: kgs(Math.max(...r.c.pts[0].map(p => p[1]))) })}</p>`; return; }
+  const cut = cutUp(s), topped = cut && r.days.at(-1).age < r.end, good = b.profit > 0, period = s.phases.at(-1)[0], notes = [];
+  if (good && !weekly() && b.age <= s.phases[0][0] && r.end > s.phases[0][0]) notes.push(t('early')); else if (good && r.atEnd) notes.push(topped ? t('attop', { ...rangeOf(s), a: age(b.age) }) : t('atend', { a: age(b.age) })); else if (good && cut && b === r.days[0]) notes.push(t('atfirst', { a: age(b.age), a0: rangeOf(s).a }));
   if ((s.own || k in MORE) && r.end < period) notes.push(t('short', { a: age(r.end) }));
   const under = good ? [r.to > r.from ? t('range', { x: r.from, y: age(r.to) }) : '', k !== 'frango' && r.even > 1 ? t('even', { a: age(r.even) }) : ''].filter(Boolean).join(' ') : t('lossd', { p: money(-b.profit), a: age(b.age) });
-  const L = [[eggs() === 'w' ? 's_weight' : 's_eggkg', k === 'duzia' ? `${num(b.made, 0)} ${t('eggs')}` : k === 'leite' ? `${num(b.made)} L` : `${num(b.made, k in MORE ? 1 : 2)} kg`], ['s_feed', `${num(b.feed, k in MORE ? 0 : 2)} kg`], ['s_conv', Number.isFinite(r.conversion) ? num(r.conversion, 2) + (k === 'duzia' ? ' ' + t('kgdz') : '') : ''], ['s_mort', num(b.mort, 1) + '%'], ['s_unit_' + k, Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''], ['s_fc', money(r.feedCost, 2)], ['s_alive', num(b.alive)], ['s_bird', money(r.perBird, 2)]].filter(q => q[1]);
+  const L = [[eggs() === 'w' ? 's_weight' : 's_eggkg', k === 'duzia' ? `${num(b.made, 0)} ${t('eggs')}` : k === 'leite' ? `${num(b.made)} L` : `${num(b.made, k in MORE ? 1 : 2)} kg`], ['s_feed', `${num(b.feed, k in MORE ? 0 : 2)} kg`], ['s_conv', Number.isFinite(r.conversion) ? num(r.conversion, 2) + (k === 'duzia' ? ' ' + t('kgdz') : '') : ''], ['s_mort', num(b.mort, 1) + '%'], cut ? ['s_unit_carcass', money(b.cost / (b.alive * division(s, b.made).carcass / 1000), 2)] : ['s_unit_' + k, Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''], ['s_fc', money(r.feedCost, 2)], ['s_alive', num(b.alive)], ['s_bird', money(r.perBird, 2)]].filter(q => q[1]);
   const W = Math.max(300, Math.floor(box.clientWidth)), H = W < 560 ? 320 : 400, vals = r.days.flatMap(d => [d.revenue, d.cost]);
   const c = moneyChart({ days: r.days, best: b, W, H, left: left([Math.max(...vals), Math.max(...vals) / 3], short), num: short, xName: t(weekly() ? 'age_w' : 'age_d'), t: { revenue: t('revenue'), cost: t('cost') }, mark: [`${t(good ? 'profit' : 'loss')} ${money(Math.abs(b.profit))}`, age(b.age)], label: `${t('h_money')}. ${t('head', { a: age(b.age), p: money(b.profit) })}` });
   const key2 = (cls, n) => `<li><svg viewBox="0 0 28 10" aria-hidden="true"><path class="${cls}" d="M2 5h24"/></svg>${n}</li>`;
   const head = good ? t('head', { a: age(b.age), p: money(b.profit) }) : t('headloss'); $('#now').textContent = head;
   box.innerHTML = `<h1>${head}</h1><p class="under">${esc(name(at()))}. ${under}</p>${notes.map(n => `<p class="warn">${n}</p>`).join('')}
-    <dl class="stats">${L.map(([n, v]) => `<div><dt>${t(n)}</dt><dd>${v}</dd></div>`).join('')}</dl><h2>${t('h_money')} (${CUR()})</h2><p class="small">${t('moneyd')}</p>${W < 560 ? `<ul class="legend">${key2('l-rev', t('revenue'))}${key2('l-cost', t('cost'))}</ul>` : ''}${plot('p-money', c.svg)}`;
-  hover('p-money', c.s, r.days.length, n => { const d = r.days[n - 1]; return `<dl><dt>${t('revenue')}</dt><dd>${money(d.revenue)}</dd><dt>${t('cost')}</dt><dd>${money(d.cost)}</dd><dt>${t(d.profit < 0 ? 'loss' : 'profit')}</dt><dd><b>${money(Math.abs(d.profit))}</b></dd></dl>`; }, n => [r.days[n - 1].revenue, r.days[n - 1].cost]);
+    <dl class="stats">${L.map(([n, v]) => `<div><dt>${t(n)}</dt><dd>${v}</dd></div>`).join('')}</dl><h2>${t('h_money')} (${CUR()})</h2><p class="small">${t('moneyd')}</p>${W < 560 ? `<ul class="legend">${key2('l-rev', t('revenue'))}${key2('l-cost', t('cost'))}</ul>` : ''}${plot('p-money', c.svg)}${cut ? divided(r) : ''}`;
+  hover('p-money', c.s, r.days.map(d => d.age), n => { const d = on(r, n); return `<dl><dt>${t('revenue')}</dt><dd>${money(d.revenue)}</dd><dt>${t('cost')}</dt><dd>${money(d.cost)}</dd><dt>${t(d.profit < 0 ? 'loss' : 'profit')}</dt><dd><b>${money(Math.abs(d.profit))}</b></dd></dl>`; }, n => [on(r, n).revenue, on(r, n).cost]);
+}
+// How the bird divides at the best age; only what is sold on the basis chosen makes up the income.
+function divided({ s, best: b, days }) {
+  const g = division(s, b.made), sold = sells(s), row = q => { const kg = g[q] / 1000, on = sold.includes(q); return `<tr${q === 'carcass' ? '' : ' class="cut"'}><th class="l" scope="row">${t('p_' + q)}</th><td>${num(kg, 3)}</td><td class="opt">${num(g[q] / b.made / 10, 1)}%</td><td>${on ? money(s.sale[q], 2) : ''}</td><td>${on ? money(kg * s.sale[q], 2) : ''}</td></tr>`; };
+  return `<h2>${t('h_cuts', { a: age(b.age) })}</h2><p class="small">${t('cutsd', { s: esc(strainName(s.strain)), l: lotName(s.lot), w: kgs(b.made) })}</p><div class="scroll"><table class="t"><thead><tr><th class="l" scope="col">${t('product')}</th><th scope="col">${t('kgbird')}</th><th class="opt" scope="col">${t('pctlive')}</th><th scope="col">${t('priceof')}</th><th scope="col">${t('perb')}</th></tr></thead><tbody>${SOLD.map(row).join('')}<tr class="top"><th class="l" scope="row">${t('revenue')}</th><td></td><td class="opt"></td><td></td><td>${money(b.revenue / b.alive, 2)}</td></tr></tbody></table></div><p class="small">${t('cutdef')} ${t('span', { x: days[0].age, y: age(days.at(-1).age), ...rangeOf(s) })}</p>`;
 }
 function drawCompare() {
   const box = $('#compare'), k = key(), wide = matchMedia('(min-width: 1241px)').matches, W = Math.max(300, Math.floor(wide ? (box.clientWidth - 40) / 2 : box.clientWidth)), vals = R.flatMap(r => r.days.map(d => d.profit));
-  const c = profitChart({ series: R.map((r, i) => ({ days: r.days, best: r.best, on: i === at(), dash: DASH[i % DASH.length] })), W, H: 300, left: left([Math.max(...vals), Math.min(0, ...vals), Math.max(...vals) / 3], short), num: short, xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t('h_cmp')}. ${R.map((r, i) => `${name(i)}: ${age(r.best.age)}, ${money(r.best.profit)}`).join('; ')}` });
-  box.innerHTML = `<h2>${t('h_cmp')}</h2><p class="small">${t('cmpd')}</p><div class="two">${plot('p-cmp', c.svg)}<div class="scroll"><table class="t cmp"><thead><tr><th class="l" scope="col">${t('scenario')}</th><th scope="col">${t('bestage')}</th><th scope="col">${t('profit')}</th><th scope="col">${t('s_bird')}</th><th scope="col" class="opt">${t('s_unit_' + k)}</th></tr></thead><tbody>${R.map((r, i) => `<tr data-sc="${i}" aria-selected="${i === at()}"><td class="l"><button type="button" class="pick" data-sc="${i}" aria-pressed="${i === at()}"><svg viewBox="0 0 28 10" aria-hidden="true"><path class="l-sc${i === at() ? ' on' : ''}" stroke-dasharray="${DASH[i % DASH.length]}" d="M2 5h24"/></svg>${i + 1}. ${esc(name(i))}</button></td><td>${age(r.best.age)}</td><td class="${r.best.profit < 0 ? 'neg' : ''}">${money(r.best.profit)}</td><td>${money(r.perBird, 2)}</td><td class="opt">${Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''}</td></tr>`).join('')}</tbody></table></div></div>`;
-  hover('p-cmp', c.s, Math.max(...R.map(r => r.days.length)), n => `<dl>${R.map((r, i) => r.days[n - 1] ? `<dt>${i + 1}. ${esc(name(i))}</dt><dd>${money(r.days[n - 1].profit)}</dd>` : '').join('')}</dl>`, n => R.map(r => r.days[n - 1]?.profit).filter(v => v !== undefined));
+  if (!vals.length) { box.innerHTML = ''; return; }
+  const mixed = k === 'frango' && R.some(r => cutUp(r.s)), named = (r, i) => mixed ? `${name(i)}, ${t('b_' + r.s.basis).toLowerCase()}` : name(i), ages = R.flatMap(r => r.days.map(d => d.age));
+  const c = profitChart({ series: R.map((r, i) => ({ n: i + 1, days: r.days, best: r.best, on: i === at(), dash: DASH[i % DASH.length] })).filter(q => q.best), W, H: 300, left: left([Math.max(...vals), Math.min(0, ...vals), Math.max(...vals) / 3], short), num: short, xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t('h_cmp')}. ${R.map((r, i) => `${named(r, i)}: ${r.best ? `${age(r.best.age)}, ${money(r.best.profit)}` : t('noyield')}`).join('; ')}` });
+  box.innerHTML = `<h2>${t('h_cmp')}</h2><p class="small">${t('cmpd')}</p><div class="two">${plot('p-cmp', c.svg)}<div class="scroll"><table class="t cmp"><thead><tr><th class="l" scope="col">${t('scenario')}</th><th scope="col">${t('bestage')}</th><th scope="col">${t('profit')}</th><th scope="col">${t('s_bird')}</th><th scope="col" class="opt">${t('s_unit_' + k)}</th></tr></thead><tbody>${R.map((r, i) => `<tr data-sc="${i}" aria-selected="${i === at()}"><td class="l"><button type="button" class="pick" data-sc="${i}" aria-pressed="${i === at()}"><svg viewBox="0 0 28 10" aria-hidden="true"><path class="l-sc${i === at() ? ' on' : ''}" stroke-dasharray="${DASH[i % DASH.length]}" d="M2 5h24"/></svg>${i + 1}. ${esc(named(r, i))}</button></td>${r.best ? '' : `<td colspan="4">${t('noyield')}</td></tr>`}${!r.best ? '' : `<td>${age(r.best.age)}</td><td class="${r.best.profit < 0 ? 'neg' : ''}">${money(r.best.profit)}</td><td>${money(r.perBird, 2)}</td><td class="opt">${Number.isFinite(r.unitCost) ? money(r.unitCost, 2) : ''}</td></tr>`}`).join('')}</tbody></table></div></div>`;
+  hover('p-cmp', c.s, [Math.min(...ages), Math.max(...ages)], n => `<dl>${R.map((r, i) => on(r, n) ? `<dt>${i + 1}. ${esc(named(r, i))}</dt><dd>${money(on(r, n).profit)}</dd>` : '').join('')}</dl>`, n => R.map(r => on(r, n)?.profit).filter(v => v !== undefined));
 }
 function drawDays() {
-  const r = R[at()], b = r.best, k = key(), from = Math.max(1, Math.min(b.age - 5, r.end - 10)), D = S.all ? r.days : r.days.filter(d => d.age >= from && d.age <= from + 10);
+  const r = R[at()], b = r.best, k = key(); if (!b) { $('#days').innerHTML = ''; return; }
+  const from = Math.max(r.days[0].age, Math.min(b.age - 5, r.days.at(-1).age - 10)), D = S.all ? r.days : r.days.filter(d => d.age >= from && d.age <= from + 10);
   $('#days').innerHTML = `<h2>${t('h_days')} (${CUR()})</h2><p class="small">${esc(name(at()))}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('h_days')}"><table class="t"><thead><tr><th class="l" scope="col">${t(weekly() ? 'c_age_w' : 'c_age_d')}</th><th class="opt" scope="col">${t('alive')}</th><th class="opt" scope="col">${t('c_' + eggs())}</th><th class="opt" scope="col">${t('c_f')}</th><th scope="col">${t('revenue')}</th><th scope="col">${t('cost')}</th><th scope="col">${t('profit')}</th><th scope="col">${t('diff')}</th></tr></thead><tbody>${D.map(d => `<tr${d === b ? ' class="top"' : ''}><th class="l" scope="row">${d.age}</th><td class="opt">${num(d.alive)}</td><td class="opt">${num(d.made, k === 'leite' ? 0 : k === 'duzia' || k in MORE ? 1 : 3)}</td><td class="opt">${num(d.feed, k in MORE ? 1 : 3)}</td><td>${num(d.revenue)}</td><td>${num(d.cost)}</td><td class="${d.profit < 0 ? 'neg' : ''}">${num(d.profit)}</td><td>${d === b ? '' : num(d.profit - b.profit)}</td></tr>`).join('')}</tbody></table></div>${r.days.length > 11 ? `<button type="button" class="link" id="all" aria-expanded="${S.all}">${t(S.all ? 'showfew' : 'showall')}</button>` : ''}`;
 }
 
@@ -172,7 +206,8 @@ function edited() { // a change of scenario within the delay must not send these
 /* saving */
 function csv() {
   const k = key(), pt = S.lang !== 'en', sep = pt ? ';' : ',', f = v => typeof v === 'number' ? (pt ? String(+v.toPrecision(12)).replace('.', ',') : String(+v.toPrecision(12))) : /[";,\n]/.test(v) || /^[=+@-]/.test(v) ? `"${(/^[=+@-]/.test(v) ? "'" : '') + v.replace(/"/g, '""')}"` : v;
-  const head = [t('scenario'), t(weekly() ? 'age_w' : 'age_d'), t('alive'), colName(1), colName(2), colName(3), ...['revenue', 'cost', 'profit'].map(q => `${t(q)} (${CUR()})`)], rows = R.flatMap((r, i) => r.days.map(d => [`${i + 1}. ${name(i)}`, d.age, d.alive, d.made, d.feed, d.mort, d.revenue, d.cost, d.profit]));
+  const head = [t('scenario'), t(weekly() ? 'age_w' : 'age_d'), t('alive'), colName(1), colName(2), colName(3), ...['revenue', 'cost', 'profit'].map(q => `${t(q)} (${CUR()})`)], parts = k === 'frango' && R.some(r => cutUp(r.s)); if (parts) head.push(t('basis'), ...SOLD.map(q => `${t('p_' + q)} (${t('kgbird')})`));
+  const rows = R.flatMap((r, i) => r.days.map(d => { const g = parts && cutUp(r.s) && division(r.s, d.made); return [`${i + 1}. ${name(i)}`, d.age, d.alive, d.made, d.feed, d.mort, d.revenue, d.cost, d.profit, ...(parts ? [t('b_' + r.s.basis), ...SOLD.map(q => g ? g[q] / 1000 : '')] : [])]; }));
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(r => r.map(f).join(sep)).join('\r\n')], { type: 'text/csv' })); a.download = `ppo-${hens() ? 'poedeiras-' + k : k}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4);
 }
 let tt; function toast(msg, undo) { const b = $('#toast'); b.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button type="button">${t('undo')}</button>` : ''}`; if (undo) b.querySelector('button').onclick = () => { undo(); b.classList.remove('on'); }; b.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => b.classList.remove('on'), undo ? 8000 : 4000); }
@@ -195,12 +230,14 @@ document.addEventListener('click', e => {
   else if (d.animal) { S.animal = d.animal; S.all = false; S.open = false; render(); }
   else if (d.unit) refocus(() => { S.unit = d.unit; S.open = false; render(); }, `[data-unit="${d.unit}"]`);
   else if (d.cattle) refocus(() => { S.cattle = d.cattle; S.all = false; S.open = false; render(); }, `[data-cattle="${d.cattle}"]`);
+  else if (d.basis) refocus(() => { s.sale ??= fromLive(s.price); s.basis = d.basis; S.all = false; keep(); drawInputs(); drawResults(); }, `[data-basis="${d.basis}"]`);
+  else if (d.lot) refocus(() => { s.lot = +d.lot; keep(); drawInputs(); drawResults(); }, `[data-lot="${d.lot}"]`);
   else if (d.sc !== undefined) refocus(() => { S.sel[key()] = +d.sc; S.open = false; render(); }, b.closest('#compare') ? `.pick[data-sc="${d.sc}"]` : `.seg [data-sc="${d.sc}"]`);
   else if (d.save) { $('#menu').hidePopover(); ({ csv, print: () => window.print(), link: share })[d.save](); }
   else if (d.del) { s.phases.splice(+d.del, 1); keep(); drawInputs(); drawResults(); $(`[data-ph="${Math.min(+d.del, s.phases.length - 1)}"]`).focus(); }
   else if (b.id === 'addph') { const [a, p] = s.phases.at(-1); s.phases.push([Math.min(MAXAGE, a + 7), p, null]); keep(); drawInputs(); drawResults(); $(`[data-ph="${s.phases.length - 1}"]`).focus(); }
-  else if (b.id === 'copyall') { const L = S.sc[key()], before = L.map(({ price, birds, op, buy, yield: y, phases }) => ({ price, birds, op, buy, yield: y, phases })); L.forEach(q => { if (q !== s) { q.price = s.price; q.birds = s.birds; q.op = s.op; q.buy = s.buy; q.yield = s.yield; q.phases = s.phases.map(p => [...p]); } }); keep(); drawResults(); toast(t('copydone'), () => { before.forEach((v, i) => L[i] && Object.assign(L[i], v)); render(); }); }
-  else if (b.id === 'addsc') { const L = S.sc[key()], from = at() + 1; L.push({ ...s, name: '', phases: s.phases.map(p => [...p]), draft: undefined }); S.sel[key()] = L.length - 1; S.open = false; render(); toast(t('added', { n: L.length, m: from })); $('#name').select(); }
+  else if (b.id === 'copyall') { const L = S.sc[key()], sale = q => q.basis === undefined ? {} : { basis: q.basis, strain: q.strain, sale: q.sale && { ...q.sale } }, before = L.map(q => { const { price, birds, op, buy, yield: y, phases } = q; return { price, birds, op, buy, yield: y, phases, ...sale(q) }; }); /* the sex stays: it belongs to the flock's data */ L.forEach(q => { if (q !== s) { q.price = s.price; q.birds = s.birds; q.op = s.op; q.buy = s.buy; q.yield = s.yield; q.phases = s.phases.map(p => [...p]); Object.assign(q, sale(s)); } }); keep(); drawResults(); toast(t('copydone'), () => { before.forEach((v, i) => L[i] && Object.assign(L[i], v)); render(); }); }
+  else if (b.id === 'addsc') { const L = S.sc[key()], from = at() + 1; L.push({ ...s, name: '', phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), draft: undefined }); S.sel[key()] = L.length - 1; S.open = false; render(); toast(t('added', { n: L.length, m: from })); $('#name').select(); }
   else if (b.id === 'delsc') { const L = S.sc[key()], k = key(), i = at(); L.splice(i, 1); S.sel[k] = i - 1; S.open = false; render(); $(`.seg [data-sc="${i - 1}"]`).focus(); toast(t('removed', { n: i + 1 }), () => { L.splice(i, 0, s); S.sel[k] = i; render(); }); }
   else if (b.id === 'reset') { const k = key(), i = at(); S.sc[k][i] = example(k, i); S.open = false; render(); $('#reset').focus(); toast(t('resetdone'), () => { S.sc[k][i] = s; render(); }); }
   else if (b.id === 'all') { S.all = !S.all; drawDays(); $('#all').focus(); }
@@ -212,6 +249,7 @@ document.addEventListener('input', e => {
   $('#toast').classList.remove('on'); const i = +el.dataset.r; cur().draft[i][+el.dataset.c] = el.value; if (el.value.trim() && !Number.isFinite(number(el.value))) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
   const n = cur().draft.length; pad(); if (cur().draft.length > n) $('#rows').insertAdjacentHTML('beforeend', cur().draft.slice(n).map((r, k) => cellRow(r, n + k)).join('')); edited();
 });
+document.addEventListener('change', e => { if (e.target.id === 'strain') refocus(() => { cur().strain = e.target.value; keep(); drawInputs(); drawResults(); }, '#strain'); });
 document.addEventListener('focusout', e => { if (e.target.id === 'birds' && !e.target.hasAttribute('aria-invalid')) e.target.value = num(cur().birds); if (e.target.id === 'name' && !e.target.value.trim()) e.target.value = name(at()); });
 document.addEventListener('paste', e => {
   const el = e.target; if (el.dataset?.r === undefined) return; const g = pasted(cells(e.clipboardData.getData('text')), en()); if (g.length === 1 && g[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');

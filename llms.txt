@@ -2,7 +2,7 @@
 
 > Free web app that finds the most profitable age of broilers, laying hens, pigs, beef cattle and dairy cows (Portuguese, English, Spanish). Web version of the PPO workbooks (Programa Prático de Otimização), by Manoel Garcia Neto (FMVA Araçatuba, Unesp, Brazil). For growers and technicians.
 
-- Broilers sold by live weight; laying hens with eggs sold by kg or by the dozen; growing-finishing pigs; feedlot beef cattle sold by arroba (15 kg of carcass); dairy cows by week of lactation.
+- Broilers sold by live weight, as carcass or in cuts (breast, thigh, drumstick, wing, rest), with carcass and cut yields by strain (Ross, Cobb, Arbor Acres, Indian River, Hubbard Flex as an estimate), sex and live weight; laying hens with eggs sold by kg or by the dozen; growing-finishing pigs; feedlot beef cattle sold by arroba (15 kg of carcass); dairy cows by week of lactation.
 - Pigs and cattle follow the same method with published data (Rostagno et al. 2024; BR-CORTE 2023; Evangelista et al. 2024; NRC 2001) and are not part of the original workbooks.
 - Inputs: selling price, birds housed, operating cost, feed price for each phase, and the user's own weight, eggs or milk, feed intake and mortality; for pigs and beef cattle, also the purchase of the animal, and the dressing percentage for beef.
 - Narushin-Takma curves describe weight, eggs or milk, feed intake and mortality at each age.

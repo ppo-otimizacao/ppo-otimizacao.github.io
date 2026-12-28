@@ -38,7 +38,7 @@ export function moneyChart(o) { // days, best, W, H, num, xName, t { revenue, co
 export function profitChart(o) { // series [{ name, days, best, on, dash }], W, H, num, xName, label
   const { W, H } = o, all = o.series.flatMap(q => q.days), lo = Math.min(0, ...all.map(d => d.profit)), hi = Math.max(0, ...all.map(d => d.profit)), m = { l: o.left, r: 26, t: 14, b: 44 }, end = Math.max(...all.map(d => d.age));
   const s = frame(W, H, m, 0, end, lo - (hi - lo) * .03, hi + (hi - lo) * .06 || 1), order = o.series.slice().sort((a, b) => a.on - b.on);
-  const ends = spread(o.series.map((q, i) => ({ y: s.sy(q.days.at(-1).profit), x: s.sx(q.days.at(-1).age) + 9, n: i + 1 })), 16, m.t + 4, H - m.b - 2);
+  const ends = spread(o.series.map(q => ({ y: s.sy(q.days.at(-1).profit), x: s.sx(q.days.at(-1).age) + 9, n: q.n })), 16, m.t + 4, H - m.b - 2);
   return { s, svg: `${open(W, H, o.label)}${axes(s, o)}${order.map(q => `<path class="l-sc${q.on ? ' on' : ''}" stroke-dasharray="${q.dash}" d="${line(q.days.map(d => [d.age, d.profit]), s)}"/>`).join('')}${order.map(q => `<circle class="dot${q.on ? ' on' : ''}" cx="${r1(s.sx(q.best.age))}" cy="${r1(s.sy(q.best.profit))}" r="5"/>`).join('')}${ends.map(e => `<text class="c-end" x="${r1(e.x)}" y="${r1(e.y) + 4}">${e.n}</text>`).join('')}${layer(s)}</svg>` };
 }
 // Measured points and the fitted curve.
