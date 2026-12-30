@@ -1,7 +1,7 @@
 // Narushin-Takma curves: a cubic over a polynomial of degree 1 (NT1), 2 (NT2) or 3 (NT3).
 // A curve is { num, den }, coefficients from the highest power down, in x.
 export const horner = (c, x) => { let v = 0; for (const k of c) v = v * x + k; return v; };
-export const value = (c, x) => horner(c.num, x) / horner(c.den, x);
+export const value = (c, x) => c.at ? c.at(x) : horner(c.num, x) / horner(c.den, x); // the other curves (engine/curvas.js) come as a function
 // The workbook writes the denominator with a leading 1: (a x³ + b x² + c x + d) / (x^k + f x^(k-1) + ...).
 export const fromSheet = p => ({ num: p.slice(0, 4), den: [1, ...p.slice(4)] });
 export const toSheet = c => [...c.num, ...c.den.slice(1)].map(v => v / c.den[0]);
@@ -13,7 +13,7 @@ export function r2(c, pts) {
 }
 
 // Linear least squares by Gram-Schmidt, applied twice. Null when the columns cannot be told apart.
-function lsq(A, y) {
+export function lsq(A, y) {
   const n = y.length, m = A[0].length, Q = [], R = [], s = [], b = [], r = y.slice();
   for (let j = 0; j < m; j++) {
     const v = A.map(a => a[j]); s[j] = Math.hypot(...v); if (!(s[j] > 1e-150) || !Number.isFinite(s[j])) return null;
@@ -46,7 +46,7 @@ function trial(V, den, y) {
   }
   return sse;
 }
-function nelderMead(f, x0, step, iters) {
+export function nelderMead(f, x0, step, iters) {
   const n = x0.length, S = [x0, ...x0.map((_, i) => x0.map((v, j) => i === j ? v + step : v))].map(x => [f(x), x]); let mark = null, since = 0, span = 1;
   for (let it = 0; it < iters; it++) {
     S.sort((a, b) => a[0] - b[0]); if (S[n][0] - S[0][0] <= 1e-12 * S[0][0]) break;
@@ -86,7 +86,7 @@ export function fitDegree(pts, k, hi, h) {
   return { num: sum([s.beta[3], s.beta[2], s.beta[1], s.beta[0]]), den: sum([1, ...best[1]]).slice(-(k + 1)) };
 }
 // These are running totals or a growing weight: a curve that falls clearly between two points is following noise.
-function dips(c, pts) {
+export function dips(c, pts) {
   const lo = pts[0][0], hi = pts.at(-1)[0], ys = pts.map(p => p[1]), room = .03 * (Math.max(...ys) - Math.min(...ys)); let peak = -Infinity;
   for (let i = 0; i <= 300; i++) { const v = value(c, lo + (hi - lo) * i / 300); if (!Number.isFinite(v) || v < peak - room) return true; peak = Math.max(peak, v); }
   return false;

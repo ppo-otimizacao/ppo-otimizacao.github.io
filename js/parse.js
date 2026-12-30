@@ -7,6 +7,8 @@ export function number(s, en = false) {
   else if (c >= 0) s = s.split(',').length === 2 && !(en && THOUSANDS.test(s)) ? s.replace(',', '.') : s.replace(/,/g, '');
   return /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) ? Number(s) : NaN;
 }
+// Amounts of money, which people write with the thousands grouped: "10.000" is ten thousand in Portuguese and Spanish, where number() would read ten.
+export const amount = (s, en = false) => !en && /^\s*[1-9]\d{0,2}(\.\d{3})+(,\d+)?\s*$/.test(s) ? number(String(s).replace(/\./g, '')) : number(s, en);
 // Pasted text -> rows of cells. Columns are split by tab, then semicolon, then spaces, then comma.
 export function cells(text) {
   const lines = text.replace(/\r\n?/g, '\n').split('\n').filter(l => l.trim()), all = re => lines.filter(l => re.test(l.trim())).length > lines.length / 2;

@@ -8,6 +8,8 @@ HTML, CSS e JavaScript, sem dependências. Os cálculos são feitos no navegador
 
 Suínos e bovinos seguem o mesmo método, com dados publicados, e não fazem parte das planilhas originais. Os exemplos são gerados por `node tools/animais.mjs`, que traz as fontes.
 
+Curvas: o ajuste padrão é o da planilha (`engine/fit.js`, NT de maior R²). `engine/curvas.js` traz outras 17, usadas somente quando escolhidas; as de ovos e leite são a integral das curvas diárias. `engine/plano.js` e `js/ferramentas.js` são o Planejamento. `js/arquivo.js` salva e abre o Excel; `js/planilha.js` é o mesmo arquivo do PPM, com limites maiores.
+
 Dados repetidos: a mesma idade em várias linhas (transversais) entra inteira na curva; cada box ou animal acompanhado (longitudinais) ocupa três colunas da tabela e tem curva e lucro próprios. `arrange`, em `js/parse.js`, reconhece as formas de colar do Excel.
 
 Cada programa tem dois exemplos na lista Abrir um exemplo. O escolhido entra no lugar dos cenários da página. O segundo traz: frango em aviário convencional e climatizado (tese de Freitas, 2025), Hy-Line W-80 e Brown, PIC337 e TN Tempo, novilha zebuína e cruzado castrado (BR-CORTE 2023), Girolando e Jersey. São gerados por `node tools/exemplos.mjs`, que traz as fontes.

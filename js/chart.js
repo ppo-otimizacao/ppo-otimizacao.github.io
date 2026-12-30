@@ -35,6 +35,12 @@ export function moneyChart(o) { // days, best, W, H, num, xName, t { revenue, co
   return { s, svg: `${open(W, H, o.label)}${axes(s, o)}${area}<path class="l-rev" d="${line(D.map(d => [d.age, d.revenue]), s)}"/><path class="l-cost" d="${line(D.map(d => [d.age, d.cost]), s)}"/>${names}
     <g class="mark"><path d="M${x} ${ya}V${yb}M${x - 7} ${ya}h14M${x - 7} ${yb}h14"/><line class="c-drop" x1="${x}" x2="${x}" y1="${Math.max(ya, yb)}" y2="${H - m.b}"/><text class="m1" text-anchor="${anchor}" x="${lx}" y="${r1(ly)}">${esc(o.mark[0])}</text><text class="m2" text-anchor="${anchor}" x="${lx}" y="${r1(ly) + 17}">${esc(o.mark[1])}</text></g>${layer(s)}</svg>` };
 }
+// What each further day adds to the revenue and to the cost. The lines cross at the best age.
+export function marginChart(o) { // days [{ age, revenue, cost }], best, W, H, left, num, xName, t { revenue, cost }, label
+  const D = o.days, { W, H } = o, all = D.flatMap(d => [d.revenue, d.cost]), lo = Math.min(0, ...all), hi = Math.max(...all), m = { l: o.left, r: W < 560 ? 12 : 76, t: 14, b: 44 }, s = frame(W, H, m, D[0].age - 1, D.at(-1).age, lo, hi + (hi - lo) * .05 || 1), last = D.at(-1), x = r1(s.sx(o.best));
+  const names = W < 560 ? '' : spread([{ y: s.sy(last.revenue), n: o.t.revenue }, { y: s.sy(last.cost), n: o.t.cost }], 17, m.t + 6, H - m.b).map(e => `<text class="c-end" x="${W - m.r + 8}" y="${r1(e.y) + 4}">${esc(e.n)}</text>`).join('');
+  return { s, svg: `${open(W, H, o.label)}${axes(s, { ...o, ny: 4 })}<line class="c-drop" x1="${x}" x2="${x}" y1="${m.t}" y2="${H - m.b}"/><path class="l-rev" d="${line(D.map(d => [d.age, d.revenue]), s)}"/><path class="l-cost" d="${line(D.map(d => [d.age, d.cost]), s)}"/>${names}${layer(s)}</svg>` };
+}
 // Profit of the three scenarios.
 export function profitChart(o) { // series [{ name, days, best, on, dash }], W, H, num, xName, label
   const { W, H } = o, all = o.series.flatMap(q => q.days), lo = Math.min(0, ...all.map(d => d.profit)), hi = Math.max(0, ...all.map(d => d.profit)), m = { l: o.left, r: 26, t: 14, b: 44 }, end = Math.max(...all.map(d => d.age));
@@ -42,10 +48,11 @@ export function profitChart(o) { // series [{ name, days, best, on, dash }], W, 
   const ends = spread(o.series.map(q => ({ y: s.sy(q.days.at(-1).profit), x: s.sx(q.days.at(-1).age) + 9, n: q.n })), 16, m.t + 4, H - m.b - 2);
   return { s, svg: `${open(W, H, o.label)}${axes(s, o)}${order.map(q => `<path class="l-sc${q.on ? ' on' : ''}" stroke-dasharray="${q.dash}" d="${line(q.days.map(d => [d.age, d.profit]), s)}"/>`).join('')}${order.map(q => `<circle class="dot${q.on ? ' on' : ''}" cx="${r1(s.sx(q.best.age))}" cy="${r1(s.sy(q.best.profit))}" r="5"/>`).join('')}${ends.map(e => `<text class="c-end" x="${r1(e.x)}" y="${r1(e.y) + 4}">${e.n}</text>`).join('')}${layer(s)}</svg>` };
 }
-// Measured points and the fitted curve.
-export function fitChart(o) { // points, lines (the points of each repetition), f, W, H, num, xName, label, end
-  const { W, H } = o, C = Array.from({ length: 121 }, (_, i) => { const x = o.points[0][0] + (o.end - o.points[0][0]) * i / 120; return [x, o.f(x)]; }), ys = [...o.points, ...C].map(p => p[1]), s = frame(W, H, { l: gutter(ys, o.num), r: 10, t: 10, b: 40 }, 0, o.end, Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1);
-  return `${open(W, H, o.label)}${axes(s, { ...o, ny: 4, dx: 70 })}${o.lines.map(P => `<path class="l-rep" d="${line(P, s)}"/>`).join('')}${o.points.map(p => `<circle class="pt" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${o.points.length > 30 ? 2.5 : 4}"/>`).join('')}<path class="l-fit" d="${line(C, s)}"/></svg>`;
+// Measured points and the fitted curve. A point is a button that leaves it out of the curve or brings it back.
+export function fitChart(o) { // points, gone (those left out), lines (the points of each repetition), f, W, H, num, xName, label, end, say(point, out): its name
+  const all = [...o.points, ...o.gone].length, r = all > 30 ? 2.5 : 4, big = all > 30 ? 7 : 12, dot = (p, out) => `<g class="pt-b" role="button" ${all > 60 ? '' : 'tabindex="0" '}data-pt="${esc(JSON.stringify(p[2]))}" aria-pressed="${out}" aria-label="${esc(o.say(p, out))}"><title>${esc(o.say(p, out))}</title><circle class="pt-h" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${big}"/><circle class="${out ? 'pt out' : 'pt'}" cx="${r1(s.sx(p[0]))}" cy="${r1(s.sy(p[1]))}" r="${r}"/></g>`;
+  const { W, H } = o, C = Array.from({ length: 121 }, (_, i) => { const x = o.points[0][0] + (o.end - o.points[0][0]) * i / 120; return [x, o.f(x)]; }), ys = [...o.points, ...o.gone, ...C].map(p => p[1]), s = frame(W, H, { l: gutter(ys, o.num), r: 10, t: 10, b: 40 }, 0, Math.max(o.end, ...o.gone.map(p => p[0])), Math.min(0, ...ys), Math.max(...ys) * 1.05 || 1);
+  return `${open(W, H, o.label).replace('role="img"', 'role="group"')}${axes(s, { ...o, ny: 4, dx: 70 })}${o.lines.map(P => `<path class="l-rep" d="${line(P, s)}"/>`).join('')}<path class="l-fit" d="${line(C, s)}"/>${o.points.map(p => dot(p, false)).join('')}${o.gone.map(p => dot(p, true)).join('')}</svg>`;
 }
 // One series in all the scenarios: the fitted curves, with the number of each one at its end. Curves that end together share a label: "1–3, 8".
 const runs = L => L.sort((a, b) => a - b).reduce((R, n) => { const r = R.at(-1); if (r && n === r[1] + 1) r[1] = n; else R.push([n, n]); return R; }, []).map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a}–${b}`).join(', ');
