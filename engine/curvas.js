@@ -1,4 +1,4 @@
-// Curves added to the Narushin-Takma ones of the workbook. They are not in it.
+// Curves added to the Narushin-Takma ones of the workbook. They are not in it: the page opens with the workbook's, and these are used when chosen, or when no NT curve makes biological sense.
 // Each one is linear in some of its parameters: the search runs over the others (theta) and the linear ones are solved exactly at each step, as in PPM.
 //   vars(c)        for each theta: [starting values, lowest, highest]
 //   phi(t, c)(x)   the columns that multiply the linear coefficients
@@ -76,29 +76,23 @@ export function fitModel(id, points) {
     best = from.map(q => nelderMead(cost, nelderMead(cost, q[1], .5, 300)[1], .03, 500)).sort((a, b) => a[0] - b[0])[0]; if (!best) return null;
   }
   const t = real(best[1]), fit = solve(t); if (!fit) return null;
-  const p = m.out(t, fit.beta, c); return p.every(Number.isFinite) ? known(id, p, s, pts) : null;
-}
-// The curve with parameters already fitted to these points, in the order of the age.
-export function known(id, p, s, pts) {
-  const m = BY_ID[id], np = p.length, low = pts.some(q => q[1] < 0) ? -Infinity : 0, at = x => max(low, m.f(x, p, s)); // no negative weight, feed or mortality: a straight line that starts below zero would give feed back to the flock
+  const p = m.out(t, fit.beta, c), low = Y.some(v => v < 0) ? -Infinity : 0, at = x => max(low, m.f(x, p, s)); /* no negative weight, feed or mortality: a straight line that starts below zero would give feed back to the flock */ if (!p.every(Number.isFinite)) return null;
   const q = { at, id, p, np, s }; return { ...q, r2: r2(q, pts), aicc: aicc(pts, at, np), dips: dips(q, pts) };
 }
 // The curves in the order of the AICc, those that dip between the points last.
 export const order = L => L.filter(Boolean).sort((a, b) => a.dips - b.dips || a.aicc - b.aicc || b.r2 - a.r2);
 
-// The page's rule for the curve: the best fit first, then the money. Curves within NEAR of the lowest AICc describe the data equally well (Burnham and
-// Anderson, 2002); among them, the one with the highest profit. Without the first part, a curve that misses the data would win by inventing profit.
-export const NEAR = 2;
-export const near = L => { const ok = order(L).filter(q => !q.dips && Number.isFinite(q.aicc)); return ok.filter(q => q.aicc - ok[0].aicc <= NEAR); };
-// sets { w, f, m }: the curves allowed for each series. All the combinations are tried, because the feed curve that pays more can change with the weight curve.
-// run(curves) is the result of simulate. A best age outside the weights the buyer takes loses to one inside; in a tie, the lowest AICc stays.
-export function richest(sets, run) {
-  const table = q => { const kept = new Map(); return { q, at: x => { let v = kept.get(x); if (v === undefined) kept.set(x, v = value(q, x)); return v; } }; }, [W, F, M] = [sets.w, sets.f, sets.m].map(L => L.length > 1 ? L.map(table) : L.map(q => ({ q, at: x => value(q, x) })));
-  if (W.length * F.length * M.length === 1) return { w: W[0].q, f: F[0].q, m: M[0].q };
-  let top = null;
-  for (const w of W) for (const f of F) for (const m of M) {
-    const r = run({ w, f, m }), inside = !!r.best && !r.outside, profit = r.best?.profit ?? -Infinity;
-    if (!top || (inside !== top.inside ? inside : profit > top.profit)) top = { w: w.q, f: f.q, m: m.q, inside, profit };
-  }
-  return { w: top.w, f: top.f, m: top.m };
+// Weight, eggs, milk, feed and mortality are running totals or a growing weight: in nature they never go down and never are negative. The room, 1.5% and
+// 3% of the range of the data, is for the small error of any fit near zero, as in the weeks before the first egg. top: the most it can reach.
+export function natural(c, pts, top = Infinity) {
+  const X = pts.map(p => p[0]), Y = pts.map(p => p[1]), lo = Math.min(...X), hi = max(...X), least = Math.min(0, ...Y), span = max(...Y) - Math.min(...Y); let peak = -Infinity;
+  for (let i = 0; i <= 300; i++) { const y = value(c, lo + (hi - lo) * i / 300), v = max(least, y); if (!Number.isFinite(y) || y < least - .03 * span || v < peak - .015 * span || y > top) return false; peak = max(peak, v); }
+  return true;
+}
+// The page's rule for every series: the workbook's (highest R² among NT1, NT2 and NT3), but only among the ones that are natural. Neither the profit nor the
+// AICc decides: with few points the AICc prefers a power or a straight line, and these erase the fast rise of the first days, the slower phase and the
+// acceleration of the mortality at the end. Without any natural NT curve, the lowest AICc of the natural ones among others(). Null: none at all.
+export function lifelike(nt, others, pts, top) {
+  const fine = q => q && !q.dips && natural(q, pts, top);
+  return nt.filter(fine).reduce((a, q) => !a || q.r2 > a.r2 ? q : a, null) ?? order(others()).find(fine) ?? null;
 }

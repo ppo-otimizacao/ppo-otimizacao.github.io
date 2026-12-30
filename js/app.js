@@ -8,8 +8,7 @@ import { esc, moneyChart, profitChart, fitChart } from './chart.js';
 import { number as parse, amount, rewrite, pasted, whole, cells, arrange } from './parse.js';
 import { choose, fitSeries, fromSheet, toSheet, value } from '../engine/fit.js';
 import { simulate } from '../engine/ppo.js';
-import { BY_ID, offered, fitModel, order, aicc, known, near, richest } from '../engine/curvas.js';
-import { FITTING } from './candidatas.js';
+import { BY_ID, offered, fitModel, order, aicc, lifelike } from '../engine/curvas.js';
 import * as tools from './ferramentas.js';
 import { STRAINS, CUTS, cutsAt, weightRange } from '../engine/cortes.js';
 
@@ -75,39 +74,35 @@ function rowsOf(s) {
   return q.rows;
 }
 const touched = (s, j) => !!s.out?.some(q => series(q[1]) === j + 1);
-// The curve of each series: among those that fit as well as the best one, the one of highest profit (near and richest, engine/curvas.js), unless s.fit names
-// another rule or curve: 'nt', the workbook's (highest R² among NT1, NT2 and NT3), 'all', the lowest AICc of all, 1, 2 or 3, or the id of a curve of engine/curvas.js.
+// The curve of each series: the workbook's rule (highest R² among NT1, NT2 and NT3) among the ones that make biological sense (lifelike, engine/curvas.js) unless s.fit names another one: 1, 2 or 3, the id of a curve of
+// engine/curvas.js, or 'all', the lowest AICc among all of them.
 const isMade = (k, j) => j === 0 && (k === 'kg' || k === 'duzia' || k === 'leite'), models = new Map();
 function modelOnce(id, pts) { const k = id + '|' + pts.join(); if (!models.has(k)) { if (models.size > 20000) models.clear(); models.set(k, fitModel(id, pts)); } return models.get(k); }
-const ntOf = (base, pts) => base.all.map((q, m) => q && { ...q, id: m + 1, np: 5 + m, aicc: aicc(pts, x => value(q, x), 5 + m) }), ranking = (k, j, pts, base) => order([...ntOf(base, pts), ...offered(isMade(k, j)).map(m => modelOnce(m.id, pts))]);
-// The curves that dispute the profit; ready: those of an example, already fitted (js/candidatas.js), so that the page opens without fitting them all.
-const disputing = (k, j, pts, base, ready) => { const L = ready ? ready.map(q => typeof q === 'number' ? ntOf(base, pts)[q - 1] : known(...q, pts)) : near(ranking(k, j, pts, base)); return L.length ? L : [base.best]; };
-const using = (base, best) => ({ ...base, best, model: typeof best.id === 'number' ? best.id : best === base.best ? base.model : 0 });
+const ranking = (k, j, pts, base) => order([...base.all.map((q, m) => q && { ...q, id: m + 1, np: 5 + m, aicc: aicc(pts, x => value(q, x), 5 + m) }), ...offered(isMade(k, j)).map(m => modelOnce(m.id, pts))]);
 function pick(k, j, pts, mode, base) {
-  if (!mode || mode === 'nt') return base; const best = mode === 'all' ? ranking(k, j, pts, base)[0] : typeof mode === 'number' ? base.all[mode - 1] && { ...base.all[mode - 1], id: mode } : modelOnce(mode, pts);
-  return best ? using(base, best) : { ...base, missing: true }; // a curve that the data do not allow leaves the workbook's in its place
+  if (!mode) {
+    const best = lifelike(base.all.map((q, m) => q && { ...q, id: m + 1 }), () => offered(isMade(k, j)).map(m => modelOnce(m.id, pts)), pts, j === 2 ? 100 : Infinity); if (!best || best.id === base.model) return base;
+    return typeof best.id === 'number' ? { ...base, best, model: best.id } : { ...base, best, mode: best.id, model: 0, notnt: true };
+  }
+  const best = mode === 'all' ? ranking(k, j, pts, base)[0] : typeof mode === 'number' ? base.all[mode - 1] && { ...base.all[mode - 1], id: mode } : modelOnce(mode, pts);
+  return best ? { ...base, best, mode, model: typeof best.id === 'number' ? best.id : 0 } : { ...base, missing: true }; // a curve that the data do not allow leaves the workbook's in its place
 }
 function curves(k, i) {
   const s = S.sc[k][i], rows = rowsOf(s), mode = JSON.stringify([s.fit, s.own]); if (!cache.has(rows)) cache.set(rows, new Map()); const kept = cache.get(rows); if (kept.has(mode)) return kept.get(mode);
   const out = { pts: COLS.map(j => points(rows, j)) }; out.last = lastOf(out.pts);
-  C.forEach((c, j) => {
-    const mine = s.own || touched(s, j), p = out.pts[j]; out[c] = pick(k, j, p, s.fit?.[c], mine ? fitOnce(p, out.last) : choose(DATA[k][s.src].curves[c].map(q => q && fromSheet(q)), p));
-    if (!s.fit?.[c]) out[c] = { ...out[c], near: disputing(k, j, p, out[c], mine ? null : FITTING[k]?.[s.src]?.[j]) };
-  });
-  out.free = s.own || k in MORE || C.some(c => s.fit?.[c] !== 'nt') || !!s.out?.length; // free: not the workbook's own example with its own curves, which go beyond its data
+  C.forEach((c, j) => { out[c] = pick(k, j, out.pts[j], s.fit?.[c], s.own || touched(s, j) ? fitOnce(out.pts[j], out.last) : choose(DATA[k][s.src].curves[c].map(q => q && fromSheet(q)), out.pts[j])); });
+  out.other = C.some(c => out[c].mode); out.free = s.own || k in MORE || out.other || !!s.out?.length; // free: not the workbook's own example, whose curves go beyond its data
   const reps = s.own ? complete(rows) : []; out.reps = reps.length > 1 ? reps.map(i => ({ n: i + 1, pts: COLS.map(j => points(rows, j, i)) })) : [];
   out.test = out.reps.length ? out.pts.map(means) : out.pts; // values of the same box are not independent: a test with no other error to use takes one value per age
   kept.set(mode, out); return out;
 }
 const range = s => s.min || s.max ? [s.min ?? 0, s.max ?? Infinity] : undefined;
 function result(k, i) {
-  const s = S.sc[k][i], c = { ...curves(k, i) }, start = p => { if (k in MORE || k === 'frango') return 0; const laid = new Set(p.filter(q => q[1] > 0).map(q => q[0])); return p.findLast(q => !laid.has(q[0]))?.[0] ?? 0; };
-  const run = (q, p = c.pts[0], last = c.free ? c.last : undefined, z = s) => simulate({ ...z, ...(cutUp(z) ? { worth: kg => worthOf(z, kg), work: kg => workOf(z, kg) } : {}), extra: z.x, within: range(z), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / z.yield : 1, sold: k === 'leite', start: start(p), last }, q), best = richest(Object.fromEntries(C.map(q => [q, c[q].near ?? [c[q].best]])), run);
-  for (const q of C) if (c[q].near) c[q] = using(c[q], best[q]); c.other = C.some(q => c[q].best.at);
+  const s = S.sc[k][i], c = curves(k, i), start = p => { if (k in MORE || k === 'frango') return 0; const laid = new Set(p.filter(q => q[1] > 0).map(q => q[0])); return p.findLast(q => !laid.has(q[0]))?.[0] ?? 0; };
+  const run = (q, p = c.pts[0], last = c.free ? c.last : undefined, z = s) => simulate({ ...z, ...(cutUp(z) ? { worth: kg => worthOf(z, kg), work: kg => workOf(z, kg) } : {}), extra: z.x, within: range(z), unit: k === 'duzia' ? 12 : k === 'corte' ? 1500 / z.yield : 1, sold: k === 'leite', start: start(p), last }, q), best = { w: c.w.best, f: c.f.best, m: c.m.best };
   // The same flock with the selling prices and the feed prices multiplied by a factor (js/ferramentas.js).
   const vary = (price, feed) => run(best, undefined, undefined, { ...s, price: s.price * price, phases: s.phases.map(p => [p[0], p[1] * feed]), ...(s.sale ? { sale: { ...s.sale, ...Object.fromEntries(SOLD.map(q => [q, s.sale[q] * price])) } } : {}) });
-  // Each repetition takes the model chosen for the whole: if each one chose its own by the profit, the differences between them would grow by chance.
-  const reps = c.reps.map(q => ({ ...q, solve() { const last = lastOf(q.pts), [w, f, m] = q.pts.map((p, j) => pick(k, j, p, s.fit?.[C[j]] ?? best[C[j]].id, fitOnce(p, last)).best); return Object.assign(this, run({ w, f, m }, q.pts[0], last)); } })); // solved by estatistica.js, after the page is drawn
+  const reps = c.reps.map(q => ({ ...q, solve() { const last = lastOf(q.pts), [w, f, m] = q.pts.map((p, j) => pick(k, j, p, s.fit?.[C[j]], fitOnce(p, last)).best); return Object.assign(this, run({ w, f, m }, q.pts[0], last)); } })); // solved by estatistica.js, after the page is drawn
   return { s, c, run, vary, reps, start: start(c.pts[0]), ...run(best) };
 }
 
@@ -128,7 +123,7 @@ function clean(o, k, n, kept) { // n: the example it is, none for one that was a
   if (o.x && EXTRAS.every(q => fin(o.x[q], 0, 1e12)) && EXTRAS.some(q => o.x[q])) e.x = Object.fromEntries(EXTRAS.map(q => [q, o.x[q]]));
   if (weighed(k)) for (const q of ['min', 'max']) if (fin(o[q], 1e-9, 1e5)) e[q] = o[q]; if (e.min >= e.max) delete e.min;
   if (typeof o.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(o.date) && Number.isFinite(Date.parse(o.date)) && k !== 'leite') e.date = o.date;
-  if (o.fit && typeof o.fit === 'object') { const f = Object.fromEntries(C.flatMap((c, j) => { const v = o.fit[c]; return v === 'all' || v === 'nt' || [1, 2, 3].includes(v) || offered(isMade(k, j)).some(m => m.id === v) ? [[c, v]] : []; })); if (Object.keys(f).length) e.fit = f; }
+  if (o.fit && typeof o.fit === 'object') { const f = Object.fromEntries(C.flatMap((c, j) => { const v = o.fit[c]; return v === 'all' || [1, 2, 3].includes(v) || offered(isMade(k, j)).some(m => m.id === v) ? [[c, v]] : []; })); if (Object.keys(f).length) e.fit = f; }
   if (Array.isArray(o.out)) { const at = new Set(e.rows.flatMap(r => r.slice(1).map((v, c) => [r[0], c + 1, v].join()))), L = o.out.filter(q => Array.isArray(q) && q.length === 3 && at.has(q.join())); if (L.length && enough(rowsOf({ rows: e.rows, out: L }))) e.out = L; }
   return e;
 }
@@ -321,7 +316,7 @@ function drawDays() {
 const curveName = q => CURVES[q.best.id]?.[li()] ?? 'NT' + q.model;
 function curvePick(c, j, mode) { // which curve describes a series
   const o = (v, n) => `<option value="${v}"${String(mode ?? '') === String(v) ? ' selected' : ''}>${n}</option>`, L = offered(isMade(key(), j));
-  return `<select class="fl-c" id="fit-${c}" data-fit="${c}" aria-label="${t('model')}, ${t(['h_' + eggs(), 'h_f', 'h_m'][j])}">${o('', t('auto_eco'))}${o('nt', t('auto_nt'))}${o('all', t('auto_all'))}<optgroup label="Narushin-Takma">${[1, 2, 3].map(m => o(m, 'NT' + m)).join('')}</optgroup>${['made', 'growth', 'simple'].map(g => { const M = L.filter(m => m.group === g); return M.length ? `<optgroup label="${GROUPS[g][li()]}">${M.map(m => o(m.id, CURVES[m.id][li()])).join('')}</optgroup>` : ''; }).join('')}</select>`;
+  return `<select class="fl-c" id="fit-${c}" data-fit="${c}" aria-label="${t('model')}, ${t(['h_' + eggs(), 'h_f', 'h_m'][j])}">${o('', t('auto_nt'))}${o('all', t('auto_all'))}<optgroup label="Narushin-Takma">${[1, 2, 3].map(m => o(m, 'NT' + m)).join('')}</optgroup>${['made', 'growth', 'simple'].map(g => { const M = L.filter(m => m.group === g); return M.length ? `<optgroup label="${GROUPS[g][li()]}">${M.map(m => o(m.id, CURVES[m.id][li()])).join('')}</optgroup>` : ''; }).join('')}</select>`;
 }
 // Every curve for each series, in the order of the AICc, with the best age and the profit it would give, the other two series as they are.
 function drawRank() {
@@ -339,7 +334,7 @@ function drawFlock() {
   const r = R[at()], box = $('#flock'), W = box.clientWidth, one = matchMedia('(max-width: 940px)').matches, w = Math.max(230, Math.floor(one ? W : (W - 48) / 3)), heads = ['h_' + eggs(), 'h_f', 'h_m'];
   const r2 = v => num(v, v > .9999 ? 6 : 4), sci = v => { const [m, e] = v.toExponential(4).split('e'); return Math.abs(v) >= 1e6 || (v && Math.abs(v) < 1e-3) ? `${num(+m, 4)} × 10<sup>${String(+e).replace('-', '−')}</sup>` : num(v, 4); };
   const s = r.s, gone = new Set((s.out ?? []).map(String)), dotsOf = j => { const L = [[], []]; for (const z of s.rows) for (let c = j + 1; c < z.length; c += 3) if (z[c] !== null) { const id = [z[0], c, z[c]]; L[+gone.has(id.join())].push([z[0], z[c], id]); } return L; };
-  const fits = `<div class="fits">${C.map((c, j) => { const q = r.c[c], [used, out] = dotsOf(j), said = t('curve', { n: curveName(q), r: r2(q.best.r2) }); return `<figure><h3>${t(heads[j])}</h3>${curvePick(c, j, s.fit?.[c])}<p class="small">${said}${q.missing ? '. ' + t('nocurve') : ''}${q.best.dips ? '. ' + t('noise') : ''}</p>${plot('p-' + c, fitChart({ points: used, gone: out, lines: r.c.reps.map(z => z.pts[j]), f: x => value(q.best, x), W: w, H: 220, end: r.end, num: v => num(v, 3, 0), say: (p, off) => t(off ? 'pt_in' : 'pt_out', { a: age(p[0]), v: num(p[1], 3, 0) }), xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t(heads[j])}. ${said}` }))}</figure>`; }).join('')}</div><p class="small fl-tip">${t('pt_tip')}</p><div class="row fl-acts">${s.out?.length ? `<span class="small">${t(s.out.length === 1 ? 'pt_one' : 'pt_many', { n: s.out.length })}</span><button type="button" class="link" id="ptall">${t('pt_all')}</button>` : ''}${s.fit && S.sc[key()].length > 1 ? `<button type="button" class="link" id="fitall">${t('fitall')}</button>` : ''}${s.fit ? `<button type="button" class="link" id="fitback">${t('fitback')}</button>` : ''}</div>`;
+  const fits = `<div class="fits">${C.map((c, j) => { const q = r.c[c], [used, out] = dotsOf(j), said = t('curve', { n: curveName(q), r: r2(q.best.r2) }); return `<figure><h3>${t(heads[j])}</h3>${curvePick(c, j, s.fit?.[c])}<p class="small">${said}${q.missing ? '. ' + t('nocurve') : ''}${q.notnt ? '. ' + t('notnt') : ''}${q.best.dips ? '. ' + t('noise') : ''}</p>${plot('p-' + c, fitChart({ points: used, gone: out, lines: r.c.reps.map(z => z.pts[j]), f: x => Math.max(q.floor ??= Math.min(0, ...r.c.pts[j].map(p => p[1])), value(q.best, x)), W: w, H: 220, end: r.end, num: v => num(v, 3, 0), say: (p, off) => t(off ? 'pt_in' : 'pt_out', { a: age(p[0]), v: num(p[1], 3, 0) }), xName: t(weekly() ? 'age_w' : 'age_d'), label: `${t(heads[j])}. ${said}` }))}</figure>`; }).join('')}</div><p class="small fl-tip">${t('pt_tip')}</p><div class="row fl-acts">${s.out?.length ? `<span class="small">${t(s.out.length === 1 ? 'pt_one' : 'pt_many', { n: s.out.length })}</span><button type="button" class="link" id="ptall">${t('pt_all')}</button>` : ''}${s.fit && S.sc[key()].length > 1 ? `<button type="button" class="link" id="fitall">${t('fitall')}</button>` : ''}${s.fit ? `<button type="button" class="link" id="fitback">${t('fitback')}</button>` : ''}</div>`;
   const others = C.flatMap((c, j) => { const q = r.c[c].best, m = BY_ID[q.id]; return m ? [`<li><b>${t(heads[j])}.</b> ${CURVES[q.id][li()]}: <span class="eq">${CURVES[q.id][3]}</span>${q.s ? `, ${t('fromage', { a: age(q.s) })}` : ''}. ${m.par.map((n, z) => `${n} = ${sci(q.p[z])}`).join('; ')}</li>`] : []; });
   const rank = `<details class="coef" id="rank"${$('#rank')?.open ? ' open' : ''}><summary>${t('rank')}</summary><div id="rank-b"></div></details>`;
   const coef = `${rank}<details class="coef" id="coef"${$('#coef')?.open ? ' open' : ''}><summary>${t('coef')}</summary>${others.length ? `<ul class="small eqs">${others.join('')}</ul>` : ''}<p class="small">${t('coefd')}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('coef')}"><table class="t"><thead><tr><th class="l" scope="col">${t('series')}</th><th class="l" scope="col">${t('model')}</th><th scope="col">R²</th>${[...'abcdfgh'].map(z => `<th scope="col">${z}</th>`).join('')}</tr></thead><tbody>${C.flatMap((c, j) => r.c[c].all.map((q, m) => q && `<tr${m + 1 === r.c[c].model ? ' aria-selected="true"' : ''}><th class="l" scope="row">${t(heads[j])}</th><td class="l">NT${m + 1}</td><td>${r2(q.r2)}</td>${Array.from({ length: 7 }, (_, z) => { const p = toSheet(q); return `<td>${p[z] === undefined ? '' : sci(p[z])}</td>`; }).join('')}</tr>`).filter(Boolean)).join('')}</tbody></table></div></details>`;
