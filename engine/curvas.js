@@ -57,31 +57,24 @@ export const BY_ID = Object.fromEntries(MODELS.map(m => [m.id, m]));
 // The curves offered for a series; made: it is a running total of eggs or milk.
 export const offered = made => MODELS.filter(m => made || m.group !== 'made');
 
-const sum = (L, f) => L.reduce((a, v) => a + f(v), 0);
-// Akaike's criterion corrected for small samples, np: parameters of the curve. Lower is better; none when there are too few points for the parameters.
-export function aicc(pts, f, np) {
-  const n = pts.length, q = np + 1, sse = sum(pts, p => (p[1] - f(p[0])) ** 2);
-  return n > q + 1 ? n * log(max(sse, 1e-20 * sum(pts, p => p[1] ** 2), 1e-300) / n) + 2 * q + 2 * q * (q + 1) / (n - q - 1) : Infinity;
-}
 // One curve for one series, or null. points: [[age, value]...]
-export function fitModel(id, points) {
+// from: theta of a fit to almost the same points (cross-validation); the search starts there and does not go over the whole grid.
+export function fitModel(id, points, from) {
   const m = BY_ID[id], pts = points.slice().sort((a, b) => a[0] - b[0]), np = m.par.length; if (new Set(pts.map(p => p[0])).size < np + 1) return null;
   const hi = pts.at(-1)[0], s = m.group === 'made' ? pts.findLast((p, i) => p[1] === 0 && pts.slice(0, i).every(q => q[1] === 0))?.[0] ?? 0 : 0, c = { hi, s, L: hi - max(s, pts[0][0]) }, Y = pts.map(p => p[1]); if (!(c.L > 0)) return null;
   const V = m.vars(c), step = V.map(([g]) => (g.at(-1) - g[0]) / (g.length - 1)), real = z => z.map((v, j) => v * step[j]); // each theta in units of its own grid
   const inside = t => t.every((v, j) => v >= V[j][1] && v <= V[j][2]), solve = t => { if (!inside(t)) return null; const phi = m.phi(t, c), A = pts.map(p => phi(p[0])); return A.every(r => r.every(Number.isFinite)) ? lsq(A, Y) : null; }, cost = z => solve(real(z))?.sse ?? 1e300;
   let best = [0, []];
-  if (V.length) {
+  if (V.length && from) best = nelderMead(cost, nelderMead(cost, from.map((v, j) => v / step[j]), .15, 150)[1], .03, 200);
+  else if (V.length) {
     let grid = [[]]; V.forEach(([g], j) => { grid = grid.flatMap(q => g.map(v => [...q, v / step[j]])); });
     const L = grid.map(z => [cost(z), z]).filter(q => q[0] < 1e300).sort((a, b) => a[0] - b[0]), from = []; for (const q of L) { if (from.length === 3) break; if (from.every(o => o[1].some((v, j) => abs(v - q[1][j]) > 1.5))) from.push(q); }
     best = from.map(q => nelderMead(cost, nelderMead(cost, q[1], .5, 300)[1], .03, 500)).sort((a, b) => a[0] - b[0])[0]; if (!best) return null;
   }
   const t = real(best[1]), fit = solve(t); if (!fit) return null;
   const p = m.out(t, fit.beta, c), low = Y.some(v => v < 0) ? -Infinity : 0, at = x => max(low, m.f(x, p, s)); /* no negative weight, feed or mortality: a straight line that starts below zero would give feed back to the flock */ if (!p.every(Number.isFinite)) return null;
-  const q = { at, id, p, np, s }; return { ...q, r2: r2(q, pts), aicc: aicc(pts, at, np), dips: dips(q, pts) };
+  const q = { at, id, p, np, s, theta: t }; return { ...q, r2: r2(q, pts), dips: dips(q, pts) };
 }
-// The curves in the order of the AICc, those that dip between the points last.
-export const order = L => L.filter(Boolean).sort((a, b) => a.dips - b.dips || a.aicc - b.aicc || b.r2 - a.r2);
-
 // Weight, eggs, milk, feed and mortality are running totals or a growing weight: in nature they never go down and never are negative. The room, 1.5% and
 // 3% of the range of the data, is for the small error of any fit near zero, as in the weeks before the first egg. top: the most it can reach.
 export function natural(c, pts, top = Infinity) {
@@ -89,10 +82,12 @@ export function natural(c, pts, top = Infinity) {
   for (let i = 0; i <= 300; i++) { const y = value(c, lo + (hi - lo) * i / 300), v = max(least, y); if (!Number.isFinite(y) || y < least - .03 * span || v < peak - .015 * span || y > top) return false; peak = max(peak, v); }
   return true;
 }
-// The page's rule for every series: the workbook's (highest R² among NT1, NT2 and NT3), but only among the ones that are natural. Neither the profit nor the
-// AICc decides: with few points the AICc prefers a power or a straight line, and these erase the fast rise of the first days, the slower phase and the
-// acceleration of the mortality at the end. Without any natural NT curve, the lowest AICc of the natural ones among others(). Null: none at all.
-export function lifelike(nt, others, pts, top) {
-  const fine = q => q && !q.dips && natural(q, pts, top);
-  return nt.filter(fine).reduce((a, q) => !a || q.r2 > a.r2 ? q : a, null) ?? order(others()).find(fine) ?? null;
+// The page's rule for every series: the workbook's (highest R² among NT1, NT2 and NT3), but only among the ones that are natural. No criterion that counts
+// parameters (AICc, BIC) decides: with few points they prefer a power or a straight line, and these erase the fast rise of the first days, the slower phase and
+// the acceleration of the mortality at the end. Without any natural NT curve, flexible(): the spline that can only take natural shapes (engine/flexivel.js).
+export function lifelike(nt, flexible, pts, top) {
+  const fine = q => q && !q.dips && natural(q, pts, top); return nt.filter(fine).reduce((a, q) => !a || q.r2 > a.r2 ? q : a, null) ?? [flexible()].find(fine) ?? null;
 }
+// The curves compared by money (L: [{ id, loss, group, fine }], loss null when it cannot be known), the best first. Nature comes before money: first those that
+// never fall and can describe the phases, by loss; then the simple ones (a straight line, a power...), which cannot; and last those that fall.
+export const byLoss = L => { const rank = q => !q.fine ? 2 : q.group === 'simple' ? 1 : 0; return L.sort((a, b) => rank(a) - rank(b) || (a.loss ?? Infinity) - (b.loss ?? Infinity) || b.r2 - a.r2); };
