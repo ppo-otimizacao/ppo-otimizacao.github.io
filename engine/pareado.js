@@ -7,7 +7,7 @@
 //   false alarms of the profit stay at 0-5% (9% at worst) with independent or shared errors, constant or growing with weight; without the weights they reach 26%.
 // The whole curves of a series are compared on the same differences (curveTests).
 // What it cannot see, as no test on one flock of each can: a flock that is better by chance at every age. Then false alarms rise.
-import { value } from './fit.js';
+import { value, shown } from './fit.js';
 import { lean, spread, profitError, profitTests, interval, holm } from './comparar.js';
 import { tTwoTail, tCrit, fTail } from './stats.js';
 
@@ -95,7 +95,7 @@ export function area(f, lo, hi) { const n = 200, h = (hi - lo) / n; let t = f(lo
 // Pairs that cannot be paired take the test for independent errors, with the errors of each curve (profitError, spread). A generator, so that the page can breathe.
 // Gives the pairs i < j, first minus second: d, p (Holm), ci, paired; same: identical data; null when there is no error to use.
 export function* compare(L, what, leanOf = lean) {
-  const values = L.map(q => what.read ? what.read(q.days) : area(x => value(q.cur[what.c], x), what.lo, what.hi)), alone = new Map(), pairs = [];
+  const values = L.map(q => what.read ? what.read(q.days) : area(x => shown(q.cur[what.c], x), what.lo, what.hi)), alone = new Map(), pairs = [];
   const single = q => { if (!alone.has(q)) alone.set(q, C.every(c => q.slim[c]) ? what.read ? profitError(q.run, q.slim, q.pts, what.read) : areaError(q, what) : null); return alone.get(q); };
   for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
     const d = values[i] - values[j], m = pairUp(L[j], L[i], leanOf); yield;

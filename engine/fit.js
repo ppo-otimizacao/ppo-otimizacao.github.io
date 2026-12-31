@@ -2,6 +2,11 @@
 // A curve is { num, den }, coefficients from the highest power down, in x.
 export const horner = (c, x) => { let v = 0; for (const k of c) v = v * x + k; return v; };
 export const value = (c, x) => c.at ? c.at(x) : horner(c.num, x) / horner(c.den, x); // the other curves (engine/curvas.js) come as a function
+// The curve as the page shows it. Hens: none laid up to c.from, the last age without eggs. The NT curves swing around zero there (3 dozen in week 4), and
+// value(), without this, is what the fits and the tests use.
+export const shown = (c, x) => c.from === undefined ? value(c, x) : x <= c.from ? 0 : Math.max(0, value(c, x));
+// The last age without production, 0 when there is none. pts: [[age, value]...], in order; an age with several values counts as laid with any above zero.
+export function barren(pts) { const laid = new Set(pts.filter(q => q[1] > 0).map(q => q[0])); return pts.findLast(q => !laid.has(q[0]))?.[0] ?? 0; }
 // The workbook writes the denominator with a leading 1: (a x³ + b x² + c x + d) / (x^k + f x^(k-1) + ...).
 export const fromSheet = p => ({ num: p.slice(0, 4), den: [1, ...p.slice(4)] });
 export const toSheet = c => [...c.num, ...c.den.slice(1)].map(v => v / c.den[0]);

@@ -1,7 +1,7 @@
 // "Planejamento": what the result of the open scenario is worth in practice. One more day, profit per year, other prices, and values read at an age or a weight.
 // h, the host (js/app.js): the results and the helpers of the page. The choices made here last while the page is open; the empty days are kept with the data.
 import { yearly, margins, shifts, room, reach } from '../engine/plano.js';
-import { value } from '../engine/fit.js';
+import { value, shown } from '../engine/fit.js';
 import { marginChart, profitChart, esc } from './chart.js';
 
 const TEXT = {
@@ -94,7 +94,7 @@ function calcView(out) {
   const r = h.r, D = r.days, el = h.box.querySelector('#tl-v'), a0 = D[0].age, a1 = D.at(-1).age, v = h.number(el.value);
   if (by === 'age') { const d = D.find(q => q.age === v); fail('tl-v', Number.isInteger(v) && v >= a0 && v <= a1 ? '' : T.e_age(a0, a1)); if (d) out.innerHTML = `<h3>${T.at(h.age(v))}</h3>${values(d)}`; else if (Number.isInteger(v) && v >= a0 && v <= a1) out.innerHTML = `<p class="tl-say">${T.outday}</p>`; else out.innerHTML = ''; return; }
   fail('tl-v', v > 0 ? '' : T.e_made); if (!(v > 0)) { out.innerHTML = ''; return; }
-  const x = reach(z => Math.max(0, value(r.c.w.best, z)), v, h.hens ? Math.max(1, r.start) : 0, r.end), d = x === null ? null : D.find(q => q.age >= x - 1e-6);
+  const x = reach(z => Math.max(0, shown(r.c.w.best, z)), v, h.hens ? Math.max(1, r.start) : 0, r.end), d = x === null ? null : D.find(q => q.age >= x - 1e-6);
   out.innerHTML = `<p class="tl-say">${x === null ? T.never(amount(v), h.age(r.end)) : T.reached(amount(v), `${h.num(x, 1)} ${unitName()}`, d ? h.age(d.age) : '')}</p>${d ? values(d) : ''}`;
 }
 

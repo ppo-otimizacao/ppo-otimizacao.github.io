@@ -1,6 +1,6 @@
 // The areas under the curves of profit, weight (eggs, milk), feed and mortality, compared between scenarios or, with several flocks of each, between treatments.
 // The highest profit is one day; the area sums up the whole period. Drawn by js/estatistica.js, which gives the helpers in k.
-import { value } from '../engine/fit.js';
+import { shown } from '../engine/fit.js';
 import { letters, flockMeans } from '../engine/comparar.js';
 import { area, compare } from '../engine/pareado.js';
 import { curvesChart } from './chart.js';
@@ -42,7 +42,7 @@ export async function drawAreas(h, k, rows, several) {
   const series = C.map(c => [Math.max(...all.map(u => u.pts[c][0][0])), Math.min(...all.map(u => u.pts[c].at(-1)[0]))]);
   const span = [[Math.max(...all.map(u => u.days.days[0].age)), Math.floor(Math.min(...all.map(u => u.days.end), ...series.map(q => q[1])))], ...series]; // the profit no further than the last measurement, even where the page draws it
   const V = []; for (let j = 0; j < 4; j++) {
-    const [lo, hi] = span[j], what = j ? { c: C[j - 1], lo, hi } : { read: under(lo, hi) }, of = u => j ? area(x => value(u.cur[C[j - 1]], x), lo, hi) : under(lo, hi, several ? u.birds : 1)(u.days); let q = null;
+    const [lo, hi] = span[j], what = j ? { c: C[j - 1], lo, hi } : { read: under(lo, hi) }, of = u => j ? area(x => shown(u.cur[C[j - 1]], x), lo, hi) : under(lo, hi, several ? u.birds : 1)(u.days); let q = null;
     if (hi > lo) {
       if (several) { const m = flockMeans(rows.map(r => r.units.map(of))); q = { values: m.T.map(z => z.mean), pairs: m.all ? m.pairs : null }; }
       else if (!(q = await k.step(compare(all, what, k.leanOf)))) return null;
@@ -60,7 +60,7 @@ export async function drawAreas(h, k, rows, several) {
   const th = names.map((n, j) => `<th scope="col">${n}<small>${units[j]}</small></th>`).join(''), label = i => several ? rows[i].name : `${rows[i].no}. ${rows[i].name}`, short = i => several ? rows[i].name : rows[i].no;
   const body = rows.map((r, i) => `<tr${r.on ? ' aria-selected="true"' : ''}><td class="l">${label(i)}</td>${V.map((q, j) => q.values ? `<td>${show(j, q.values[i])}${q.mark[i] ? `<span class="st-l">${q.mark[i]}</span>` : ''}</td>` : '<td></td>').join('')}</tr>`).join('');
   const lines = []; for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) lines.push(`<tr><th class="l${several ? ' st-w' : ''}" scope="row">${short(a)} − ${short(b)}</th>${V.map((q, j) => { const z = q.pair(a, b); if (z?.same) return `<td class="st-w">${T.same}</td>`; if (!q.values) return '<td></td>'; const v = diff(j, q.values[a] - q.values[b]); return `<td>${z?.p < .05 ? `<b>${v}</b>` : v}${z ? `<small>${P(z.p)}</small>` : ''}</td>`; }).join('')}</tr>`);
-  const mean = (r, j) => x => r.units.reduce((a, u) => a + value(u.cur[C[j]], x), 0) / r.units.length, round = v => num(v, 1, 0), ages = ([lo, hi]) => `${round(lo)} ${T.to} ${h.age(round(hi))}`, rest = [...new Set(span.slice(1).map(ages))].join(', ');
+  const mean = (r, j) => x => r.units.reduce((a, u) => a + shown(u.cur[C[j]], x), 0) / r.units.length, round = v => num(v, 1, 0), ages = ([lo, hi]) => `${round(lo)} ${T.to} ${h.age(round(hi))}`, rest = [...new Set(span.slice(1).map(ages))].join(', ');
   const charts = C.map((_, j) => V[j + 1].values ? curvesChart({ bare: several, fill: true, series: rows.map((r, i) => ({ n: r.no ?? i + 1, f: mean(r, j), from: span[j + 1][0], to: span[j + 1][1], on: r.on, dash: r.dash })), W: k.W, H: 240, num: v => num(v, 3, 0), xName: h.xName, label: `${t(h.heads[j])}. ${said[j + 1].replace(/<[^>]+>/g, '')}` }) : null);
   h.box.innerHTML = `${k.top(T.d)}<ul class="st-say">${said.map(s => `<li>${s}</li>`).join('')}</ul>${k.warn}${several ? k.key : ''}
     <div class="fits">${charts.map((c, j) => `<figure><h3>${t(h.heads[j])}</h3>${c ? `<div class="plot" data-st="${j}">${c.svg}<div class="tip" aria-hidden="true"></div></div>` : ''}</figure>`).join('')}</div>
