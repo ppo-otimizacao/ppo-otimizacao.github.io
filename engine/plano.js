@@ -20,3 +20,13 @@ export function reach(f, v, from, to) {
   const n = 40 * (to - from); for (let i = 1; i <= n; i++) { let a = from + (i - 1) / 40, b = from + i / 40; if (!(f(b) >= v)) continue; for (let k = 0; k < 30; k++) { const m = (a + b) / 2; if (f(m) >= v) b = m; else a = m; } return b; }
   return null;
 }
+// What the flock adds in each period of `step` days (or weeks), at round ages, by the curve f: the gain, and its mean per day (or week).
+export function periods(f, from, to, step) {
+  const at = [from]; for (let a = (Math.floor(from / step + 1e-9) + 1) * step; a < to - 1e-9; a += step) at.push(a); if (to > from) at.push(to);
+  return at.slice(1).map((b, i) => { const a = at[i], gain = f(b) - f(a); return { from: a, to: b, made: f(b), gain, mean: gain / (b - a) }; });
+}
+// The gain at x as a part of what there already is. Left out (null) below 2% of the highest value, where it grows without limit.
+export function relative(f, from, to, n = 300) {
+  const e = 1e-5 * (to - from), P = Array.from({ length: n + 1 }, (_, i) => { const x = from + (to - from) * i / n, a = Math.max(from, x - e), b = Math.min(to, x + e); return [x, f(x), (f(b) - f(a)) / (b - a)]; }), most = Math.max(...P.map(q => q[1]));
+  return P.map(([x, y, v]) => [x, y > .02 * most ? v / y : null]);
+}

@@ -1,8 +1,8 @@
 // "Planejamento": what the result of the open scenario is worth in practice. One more day, profit per year, other prices, and values read at an age or a weight.
 // h, the host (js/app.js): the results and the helpers of the page. The choices made here last while the page is open; the empty days are kept with the data.
-import { yearly, margins, shifts, room, reach } from '../engine/plano.js';
+import { yearly, margins, shifts, room, reach, periods, relative } from '../engine/plano.js';
 import { value, shown } from '../engine/fit.js';
-import { marginChart, profitChart, esc } from './chart.js';
+import { marginChart, profitChart, rateChart, esc } from './chart.js';
 
 const TEXT = {
   pt: {
@@ -19,6 +19,10 @@ const TEXT = {
     by: { age: ['Informar o dia', 'Informar a semana'], made: { w: 'Informar o peso', ekg: 'Informar os ovos', en: 'Informar os ovos', leite: 'Informar o leite' } }, unit: { w: 'kg', ekg: 'kg/ave', en: 'ovos/ave', leite: 'L/vaca' },
     e_age: (x, y) => `Informe um número inteiro de ${x} a ${y}.`, e_made: 'Informe um número maior que zero.', at: a => `Valores com ${a}`, date: 'Data', reached: (v, x, a) => `${v}: alcançado com ${x}. Valores com ${a}:`, never: (v, a) => `${v}: não alcançado até ${a}.`, outday: 'Nessa idade, o peso está fora da faixa dos rendimentos.',
     daily: { w: 'Ganho no dia', ekg: 'Ovos na semana', en: 'Ovos na semana', leite: 'Leite na semana' }, max: 'Diferença para o máximo',
+    tabr: { w: 'Ganho por período', ekg: 'Ovos por período', en: 'Ovos por período', leite: 'Leite por período' }, rate: {
+      d: { w: 'Cada barra é o ganho médio de peso no período, pela curva ajustada.', ekg: 'Cada barra é a produção média de ovos no período, pela curva ajustada.', en: 'Cada barra é a produção média de ovos no período, pela curva ajustada.', leite: 'Cada barra é a produção média de leite no período, pela curva ajustada.' }, line: ' A curva de baixo é a taxa relativa: o ganho como percentual do peso naquele momento.', zero: ' Ela não é mostrada onde o peso está perto de zero.', out: ' As barras claras estão além dos dados.', mark: ' A linha pontilhada marca o momento de maior lucro.', step: 'Período', e: n => `Informe um número inteiro de 1 a ${n}.`,
+      head: { w: ['Período', 'Peso no fim', 'Ganho', 'Ganho médio', 'Taxa relativa no fim'], ekg: ['Período', 'Ovos até o fim', 'Ovos no período', 'Média'], en: ['Período', 'Ovos até o fim', 'Ovos no período', 'Média'], leite: ['Período', 'Leite até o fim', 'Leite no período', 'Média'] }, names: { w: 'Ganho médio de peso', ekg: 'Ovos por ave', en: 'Ovos por ave', leite: 'Leite por vaca' }, say: { w: (v, a, b) => `O maior ganho médio, ${v}, ocorre de ${a} a ${b}.`, ekg: (v, a, b) => `A maior produção média, ${v}, ocorre de ${a} a ${b}.`, en: (v, a, b) => `A maior produção média, ${v}, ocorre de ${a} a ${b}.`, leite: (v, a, b) => `A maior produção média, ${v}, ocorre de ${a} a ${b}.` }, best: (a, v) => ` No período em que o lucro é maior, com ${a}, a média é de ${v}.`, png: 'Gráfico em PNG', file: 'por-periodo', rel: 'Taxa relativa', to: 'a',
+    },
   },
   en: {
     h: 'Planning', tabs: { day: ['Is one more day worth it?', 'Is one more week worth it?'], year: 'Profit per year', price: 'What if prices change?', calc: 'Calculate' }, tablist: 'Tool',
@@ -34,6 +38,10 @@ const TEXT = {
     by: { age: ['Enter the day', 'Enter the week'], made: { w: 'Enter the weight', ekg: 'Enter the eggs', en: 'Enter the eggs', leite: 'Enter the milk' } }, unit: { w: 'kg', ekg: 'kg/hen', en: 'eggs/hen', leite: 'L/cow' },
     e_age: (x, y) => `Enter a whole number from ${x} to ${y}.`, e_made: 'Enter a number above zero.', at: a => `Values at ${a}`, date: 'Date', reached: (v, x, a) => `${v}: reached at ${x}. Values at ${a}:`, never: (v, a) => `${v}: not reached by ${a}.`, outday: 'At this age, the weight is outside the range of the yields.',
     daily: { w: 'Gain on the day', ekg: 'Eggs in the week', en: 'Eggs in the week', leite: 'Milk in the week' }, max: 'Difference from the maximum',
+    tabr: { w: 'Gain by period', ekg: 'Eggs by period', en: 'Eggs by period', leite: 'Milk by period' }, rate: {
+      d: { w: 'Each bar is the average weight gain in the period, by the fitted curve.', ekg: 'Each bar is the average egg output in the period, by the fitted curve.', en: 'Each bar is the average egg output in the period, by the fitted curve.', leite: 'Each bar is the average milk yield in the period, by the fitted curve.' }, line: ' The curve below is the relative rate: the gain as a percentage of the weight at that moment.', zero: ' It is not shown where the weight is close to zero.', out: ' The light bars are beyond the data.', mark: ' The dotted line marks the moment of highest profit.', step: 'Period', e: n => `Enter a whole number from 1 to ${n}.`,
+      head: { w: ['Period', 'Weight at the end', 'Gain', 'Average gain', 'Relative rate at the end'], ekg: ['Period', 'Eggs to the end', 'Eggs in the period', 'Average'], en: ['Period', 'Eggs to the end', 'Eggs in the period', 'Average'], leite: ['Period', 'Milk to the end', 'Milk in the period', 'Average'] }, names: { w: 'Average weight gain', ekg: 'Eggs per hen', en: 'Eggs per hen', leite: 'Milk per cow' }, say: { w: (v, a, b) => `The highest average gain, ${v}, is from ${a} to ${b}.`, ekg: (v, a, b) => `The highest average output, ${v}, is from ${a} to ${b}.`, en: (v, a, b) => `The highest average output, ${v}, is from ${a} to ${b}.`, leite: (v, a, b) => `The highest average yield, ${v}, is from ${a} to ${b}.` }, best: (a, v) => ` In the period of highest profit, at ${a}, the average is ${v}.`, png: 'Chart as PNG', file: 'by-period', rel: 'Relative rate', to: 'to',
+    },
   },
   es: {
     h: 'Planificación', tabs: { day: ['¿Conviene un día más?', '¿Conviene una semana más?'], year: 'Ganancia por año', price: '¿Y si cambia el precio?', calc: 'Calcular' }, tablist: 'Herramienta',
@@ -49,10 +57,14 @@ const TEXT = {
     by: { age: ['Informar el día', 'Informar la semana'], made: { w: 'Informar el peso', ekg: 'Informar los huevos', en: 'Informar los huevos', leite: 'Informar la leche' } }, unit: { w: 'kg', ekg: 'kg/ave', en: 'huevos/ave', leite: 'L/vaca' },
     e_age: (x, y) => `Informe un número entero de ${x} a ${y}.`, e_made: 'Informe un número mayor que cero.', at: a => `Valores con ${a}`, date: 'Fecha', reached: (v, x, a) => `${v}: alcanzado con ${x}. Valores con ${a}:`, never: (v, a) => `${v}: no alcanzado hasta ${a}.`, outday: 'En esa edad, el peso está fuera del rango de los rendimientos.',
     daily: { w: 'Ganancia de peso en el día', ekg: 'Huevos en la semana', en: 'Huevos en la semana', leite: 'Leche en la semana' }, max: 'Diferencia con el máximo',
+    tabr: { w: 'Aumento por período', ekg: 'Huevos por período', en: 'Huevos por período', leite: 'Leche por período' }, rate: {
+      d: { w: 'Cada barra es el aumento medio de peso en el período, según la curva ajustada.', ekg: 'Cada barra es la producción media de huevos en el período, según la curva ajustada.', en: 'Cada barra es la producción media de huevos en el período, según la curva ajustada.', leite: 'Cada barra es la producción media de leche en el período, según la curva ajustada.' }, line: ' La curva de abajo es la tasa relativa: el aumento como porcentaje del peso en ese momento.', zero: ' No se muestra donde el peso está cerca de cero.', out: ' Las barras claras están más allá de los datos.', mark: ' La línea punteada marca el momento de mayor ganancia.', step: 'Período', e: n => `Indique un número entero de 1 a ${n}.`,
+      head: { w: ['Período', 'Peso al final', 'Aumento', 'Aumento medio', 'Tasa relativa al final'], ekg: ['Período', 'Huevos hasta el final', 'Huevos en el período', 'Media'], en: ['Período', 'Huevos hasta el final', 'Huevos en el período', 'Media'], leite: ['Período', 'Leche hasta el final', 'Leche en el período', 'Media'] }, names: { w: 'Aumento medio de peso', ekg: 'Huevos por ave', en: 'Huevos por ave', leite: 'Leche por vaca' }, say: { w: (v, a, b) => `El mayor aumento medio, ${v}, ocurre de ${a} a ${b}.`, ekg: (v, a, b) => `La mayor producción media, ${v}, ocurre de ${a} a ${b}.`, en: (v, a, b) => `La mayor producción media, ${v}, ocurre de ${a} a ${b}.`, leite: (v, a, b) => `La mayor producción media, ${v}, ocurre de ${a} a ${b}.` }, best: (a, v) => ` En el período de mayor ganancia, con ${a}, la media es de ${v}.`, png: 'Gráfico en PNG', file: 'por-periodo', rel: 'Tasa relativa', to: 'a',
+    },
   },
 };
-const VIEWS = ['day', 'year', 'price', 'calc'], STEPS = [5, 10, 20];
-let view = 'day', step = 10, by = 'age', typed = {}, h, T; // typed: what was written in Calcular, for each program
+const VIEWS = ['day', 'year', 'price', 'rate', 'calc'], SPAN = { frango: 7, suinos: 14, corte: 14 }, STEPS = [5, 10, 20];
+let view = 'day', step = 10, by = 'age', typed = {}, spans = {}, h, T; // typed: what was written in Calcular, for each program
 
 const signed = (v, d = 0) => (Math.abs(v) < .5 * 10 ** -d ? '' : v > 0 ? '+' : '') + h.money(v, d), pct = v => `${h.num(Math.abs(v) * 100, 1)}%`, pick = o => o[h.key] ?? (h.hens ? o.hens : undefined) ?? o.all;
 const box = (id, label, v, unit, hint, mode = 'decimal') => `<div class="tl-in"><label class="lab" for="${id}">${label}</label><div class="box"><input id="${id}" inputmode="${mode}" autocomplete="off" value="${esc(v)}" aria-describedby="${id}-e${hint ? ` ${id}-h` : ''}"><span>${unit}</span></div><p class="err" id="${id}-e"></p>${hint ? `<p class="hint" id="${id}-h">${hint}</p>` : ''}</div>`;
@@ -98,7 +110,36 @@ function calcView(out) {
   out.innerHTML = `<p class="tl-say">${x === null ? T.never(amount(v), h.age(r.end)) : T.reached(amount(v), `${h.num(x, 1)} ${unitName()}`, d ? h.age(d.age) : '')}</p>${d ? values(d) : ''}`;
 }
 
-const VIEW = { day: dayView, year: yearView, price: priceView, calc: calcView };
+// What the flock adds in each period (engine/plano.js): the gain in weight, in g a day, or the eggs or the milk of a week. spans: the length typed for each program.
+const spanOf = () => spans[h.key] ?? SPAN[h.key] ?? 4, longest = () => Math.floor(h.r.end - first0());
+const first0 = () => h.made === 'w' ? h.r.c.pts[0][0][0] : h.r.start;
+function rateData() {
+  const r = h.r, Q = T.rate, w = h.made === 'w', from = first0(), f = x => !w && x <= from ? 0 : Math.max(0, shown(r.c.w.best, x)), k = w || h.made === 'ekg' ? 1000 : 1, digits = h.made === 'en' ? 2 : 0;
+  const bars = periods(f, from, r.end, spanOf()).map(q => ({ a: q.from, b: q.to, v: q.mean * k, out: q.to > r.c.last, row: q })), rel = w ? relative(f, from, r.end) : [], unit = `${h.made === 'en' ? (h.lang === 'en' ? 'no.' : h.lang === 'es' ? 'n.º' : 'nº') : k === 1000 ? 'g' : 'L'}/${h.t(h.weekly ? 'week' : 'day')}`, top = bars.reduce((a, q) => q.v > a.v ? q : a, bars[0]);
+  return { bars, rel, lo: from, hi: r.end, mark: r.best.age, best: top, mean: v => `${h.num(v, digits)} ${h.made === 'en' ? T.unit.en.split('/')[0] + '/' + unit.split('/')[1] : unit}`, names: [`${Q.names[h.made]} (${unit})`, `${Q.rel} (%/${unit.split('/')[1]})`], xName: h.xName, num: v => h.num(v, 3, 0), pct: v => h.num(v * 100, 1, 0) + '%', label: `${T.tabr[h.made]}: ${h.name(h.at)}`, top: h.num(top.v, digits), cut: rel.some(q => q[1] === null) };
+}
+function rateView(out) {
+  const o = rateData(), Q = T.rate, W = Math.min(900, width()), w = h.made === 'w', g = rateChart({ ...o, W, H: Math.round(w ? Math.max(340, Math.min(430, W * .62)) : Math.max(260, Math.min(330, W * .45))) }), relAt = q => h.num(o.rel.reduce((a, z) => Math.abs(z[0] - q.b) < Math.abs(a[0] - q.b) ? z : a)[1] * 100, 1) + '%', here = o.bars.find(q => o.mark <= q.b) ?? o.bars.at(-1);
+  const ages = q => `${h.num(q.a)} ${Q.to} ${h.num(q.b)}`, span = q => `${h.num(q.a)} ${Q.to} ${h.age(q.b)}`;
+  out.innerHTML = `<p class="tl-say">${Q.say[h.made](`<b>${o.mean(o.best.v)}</b>`, h.num(o.best.a), h.age(o.best.b))}${here === o.best ? '' : Q.best(h.age(o.mark), o.mean(here.v))}</p>
+    <div class="plot tl-rate" id="p-rate">${g.svg}<div class="tip" aria-hidden="true"></div></div><p class="small">${Q.d[h.made]}${w ? Q.line : ''}${o.cut ? Q.zero : ''}${o.bars.some(q => q.out) ? Q.out : ''}${Q.mark}</p><button type="button" class="btn ghost" id="tl-png">${Q.png}</button>
+    <div class="scroll"><table class="t tl-t"><thead><tr>${Q.head[h.made].map((n, j) => `<th scope="col"${j ? j === 1 && !w ? ' class="opt"' : '' : ' class="l"'}>${n}${j ? '' : ` (${unitName()})`}</th>`).join('')}</tr></thead><tbody>${o.bars.map(q => `<tr${q === here ? ' class="top"' : ''}><th class="l" scope="row">${ages(q)}</th><td${w ? '' : ' class="opt"'}>${amount(q.row.made)}</td><td>${amount(q.row.gain)}</td><td><b>${o.mean(q.v)}</b></td>${w ? `<td>${relAt(q)}</td>` : ''}</tr>`).join('')}</tbody></table></div>`;
+  const box = out.querySelector('#p-rate'), svg = box.firstElementChild, tip = box.lastElementChild, hot = svg.querySelector('.hot'), hit = svg.querySelector('.c-hit');
+  const off = () => { tip.classList.remove('on'); hot.innerHTML = ''; }; hit.onpointerleave = e => { if (e.pointerType !== 'touch') off(); }; hit.onpointercancel = off;
+  hit.onpointerdown = hit.onpointermove = e => {
+    const b = svg.getBoundingClientRect(), k = b.width / W, x = g.x0 + ((e.clientX - b.left) / k - g.left) / (g.right - g.left) * (g.x1 - g.x0), q = o.bars.find(z => x < z.b) ?? o.bars.at(-1), u = g.sx(q.a), v = g.sx(q.b), at = (u + v) / 2 * k, N = Q.head[h.made];
+    hot.innerHTML = `<rect x="${u}" y="${g.top}" width="${v - u}" height="${g.yC - g.top}" fill="#e9f3ea"/>`;
+    tip.innerHTML = `<b>${span(q)}</b><dl><dt>${N[1]}</dt><dd>${amount(q.row.made)}</dd><dt>${N[2]}</dt><dd>${amount(q.row.gain)}</dd><dt>${N[3]}</dt><dd><b>${o.mean(q.v)}</b></dd>${w ? `<dt>${N[4]}</dt><dd>${relAt(q)}</dd>` : ''}</dl>`; tip.classList.add('on');
+    const t = tip.offsetWidth, l = at + 14 + t > b.width ? at - 14 - t : at + 14; tip.style.transform = `translate(${Math.max(0, Math.min(l, b.width - t))}px, ${g.top * k + 4}px)`;
+  };
+}
+function ratePng() {
+  const svg = rateChart({ ...rateData(), W: 900, H: h.made === 'w' ? 640 : 480 }, true).svg, url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), img = new Image(), to = `ppo-${h.key}-${T.rate.file}.png`;
+  img.onload = () => { const c = document.createElement('canvas'); c.width = 3200; c.height = Math.round(3200 * img.height / img.width); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = to; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); }); };
+  img.src = url;
+}
+
+const VIEW = { day: dayView, year: yearView, price: priceView, rate: rateView, calc: calcView };
 const fill = () => { VIEW[view](h.box.querySelector('#tl-out')); };
 const speak = () => { h.box.querySelector('#tl-s').textContent = h.box.querySelector('.tl-say')?.textContent ?? h.box.querySelector('#tl-out h3')?.textContent ?? ''; }; // for screen readers, after a change made here
 const first = () => by === 'age' ? String(h.r.best.age) : h.field(+h.r.best.made.toFixed(h.key === 'duzia' || h.key === 'leite' || h.stock ? 0 : 1)); // Calcular opens on the best age
@@ -107,14 +148,16 @@ export function draw(host) {
   if (!h.r.best) { h.box.innerHTML = ''; return; }
   const k = h.key, seg = (list, on, attr, label) => h.seg(list, on, attr, label), top = view === 'year' ? box('tl-gap', T.empty[k] ?? (h.weekly ? T.empty.w : T.empty.all), h.field(h.gap), unitName(), pick(T.emptyh), 'numeric')
     : view === 'price' ? `<div class="tl-in"><span class="lab">${T.step}</span>${seg(STEPS.map(v => [v, v + '%']), step, 'step', T.step)}</div>`
+    : view === 'rate' ? box('tl-span', T.rate.step, String(spanOf()), unitName(), '', 'numeric')
     : view === 'calc' ? `<div class="tl-in tl-by">${seg([['age', T.by.age[+h.weekly]], ['made', T.by.made[h.made]]], by, 'by', T.tabs.calc)}</div>${box('tl-v', by === 'age' ? h.xName : h.t('h_' + (h.made === 'leite' ? 'w' : h.made)), typed[k + by] ?? first(), by === 'age' ? unitName() : T.unit[h.made])}` : '';
-  h.box.innerHTML = `<h2>${T.h}</h2><p class="small">${esc(h.name(h.at))}</p><div class="tl-tabs">${seg(VIEWS.map(v => [v, v === 'day' ? T.tabs.day[+h.weekly] : T.tabs[v]]), view, 'tool', T.tablist)}</div>${top ? `<div class="tl-top">${top}</div>` : ''}<p class="sr" id="tl-s" role="status"></p><div id="tl-out"></div>`;
+  h.box.innerHTML = `<h2>${T.h}</h2><p class="small">${esc(h.name(h.at))}</p><div class="tl-tabs">${seg(VIEWS.map(v => [v, v === 'day' ? T.tabs.day[+h.weekly] : v === 'rate' ? T.tabr[h.made] : T.tabs[v]]), view, 'tool', T.tablist)}</div>${top ? `<div class="tl-top">${top}</div>` : ''}<p class="sr" id="tl-s" role="status"></p><div id="tl-out"></div>`;
   fill();
 }
 function listen(el) {
-  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const { tool, step: s, by: w } = b.dataset, again = q => { draw(h); el.querySelector(q)?.focus(); speak(); }; if (tool) { view = tool; again(`[data-tool="${tool}"]`); } else if (s) { step = +s; again(`[data-step="${s}"]`); } else if (w) { by = w; again(`[data-by="${w}"]`); } });
+  el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'tl-png') return ratePng(); const { tool, step: s, by: w } = b.dataset, again = q => { draw(h); el.querySelector(q)?.focus(); speak(); }; if (tool) { view = tool; again(`[data-tool="${tool}"]`); } else if (s) { step = +s; again(`[data-step="${s}"]`); } else if (w) { by = w; again(`[data-by="${w}"]`); } });
   el.addEventListener('input', e => {
     if (e.target.id === 'tl-v') { typed[h.key + by] = e.target.value; fill(); speak(); }
+    if (e.target.id === 'tl-span') { const v = h.number(e.target.value), ok = Number.isInteger(v) && v >= 1 && v <= longest(); fail('tl-span', ok ? '' : T.rate.e(longest())); if (ok) { spans[h.key] = v; fill(); speak(); } }
     if (e.target.id === 'tl-gap') { const v = h.number(e.target.value), ok = v >= 0 && v <= 400; fail('tl-gap', ok ? '' : T.e_gap); if (ok) { h.gap = v; h.setGap(v); fill(); speak(); } }
   });
 }

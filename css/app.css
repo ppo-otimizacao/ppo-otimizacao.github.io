@@ -185,3 +185,6 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 @media (max-width: 360px) { #tools .t { font-size: .8rem; } #tools .t thead th { font-size: .72rem; hyphens: auto; } .rg { gap: .5rem; } }
 @media (min-width: 641px) { .ranks.wide { grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr)); } } @media (max-width: 640px) { .ranks .t { font-size: .8rem; } .ranks .t :is(th, td) { padding-inline: .2rem; } }
 @media (max-width: 400px) { #tools .tl-g :is(th, td) { padding-inline: .08rem; } #tools .tl-g td small { font-size: .64rem; letter-spacing: -.01em; } #tools .tl-g thead th { font-size: .7rem; } }
+/* gain by period */
+.tl-rate { max-width: 900px; margin-top: 1.2rem; } .tl-rate svg { display: block; width: 100%; height: auto; touch-action: pan-y; } .tl-rate + .small { max-width: 76ch; margin: .3rem 0 .7rem; } @media print { .tl-rate { break-inside: avoid; } #tl-png { display: none; } }
+@media (max-width: 640px) { .tl-tabs .seg button:last-child:nth-child(odd) { grid-column: span 2; } }
