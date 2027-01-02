@@ -191,3 +191,8 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 /* projection */
 .pj-r span { white-space: nowrap; } @media (max-width: 640px) { .tl-t td.pj-r { white-space: normal; } .tl-t td.pj-r span { display: block; } } @media (max-width: 400px) { #tools .tl-t:has(.pj-r) { font-size: .8rem; } #tools .tl-t:has(.pj-r) :is(th, td) { padding-inline: .15rem; } } @media (max-width: 360px) { #tools .tl-t:has(.pj-r) { font-size: .72rem; } #tools .tl-t:has(.pj-r) thead th { font-size: .68rem; } }
 .tl-in small { font-weight: 400; color: var(--ink-2); } .tl-goal { margin-top: .9rem; max-width: 76ch; } .chip { display: inline-block; margin-right: .4rem; padding: .12rem .55rem; border-radius: 5px; font-size: var(--t1); font-weight: 650; white-space: nowrap; } .chip.ahead { background: var(--gain); } .chip.near { background: var(--warn-bg); } .chip.late { background: var(--loss); } .tl-say .link { padding: 0; }
+
+/* data read from a link */
+.feed { max-width: 660px; margin-top: .9rem; padding: .7rem .9rem; border: 1px solid var(--green-line); border-radius: 6px; } .feed b { color: var(--ink); } .feed .row { margin-top: .1rem; } .row[hidden] { display: none; } .grid input[readonly] { cursor: default; }
+.lk-in { margin: 1rem 0; } .mkbox .lk-how { padding-left: 1.1rem; list-style: disc; } .mkbox .lk-how li + li { margin-top: .25rem; } #linkbox .box input { font-weight: 500; }
+@media (max-width: 640px) { .feed .link { min-height: 44px; } } @media print { .feed { display: none; } }

@@ -2,6 +2,8 @@
 // h, the host (js/app.js). In the file, the first three sheets can be changed in Excel and are read back by position, so the language does not matter.
 // The last one holds everything as text, for what the others do not show (the curves chosen, the points left out).
 import { write, open as read, columns } from './planilha.js';
+import { WORDS, place } from './link.js';
+import { rowsFor } from './linkbox.js';
 const KEEP = 'PPO', CHUNK = 30000;
 const L = {
   pt: { sheets: ['Cenários', 'Ração', 'Dados', 'Resultado', 'Curvas'], no: 'Cenário', gap: 'Vazio', best: 'Melhor momento', year: 'Melhor momento por ano', yp: 'Lucro por ano', eq: 'Equação', par: 'Parâmetros', note: 'As planilhas Cenários, Ração e Dados podem ser alteradas e abertas novamente no PPO. Não altere esta.', out: 'Fora da curva', yes: 'sim', left: 'Pontos retirados',
@@ -58,20 +60,23 @@ export async function open(file, h) {
   if (back) { const base = h.examples(back.k), { o, k, list } = back; o.sc = { [k]: list.map((q, i) => back.example(i, { ...base(q), ...q, rows: q.own ? q.rows : base(q).rows })) }; if (h.restore(o)) return; throw Error('state'); }
   await choose(book, h);
 }
-async function choose(book, h) {
-  const T = L[h.lang], esc = h.esc; let i = 0; for (let z = 0; z < Math.min(book.length, 30); z++) if (columns(await book[z].rows()).length > 3) { i = z; break; }
+// What a link gave (js/link.js) goes through the same choice of columns. link: { url, rows, dated, dec, again, old: the columns in use, when the link is being changed }
+export const fromLink = (link, h) => choose([{ name: '', rows: async () => link.rows }], h, link);
+async function choose(book, h, link) {
+  const T = L[h.lang], W = link && WORDS[h.lang], esc = h.esc; let i = 0, from = link?.old?.from ?? h.date ?? ''; for (let z = 0; z < Math.min(book.length, 30); z++) if (columns(await book[z].rows()).length > 3) { i = z; break; }
   let box = document.querySelector('#filebox'); if (!box) { box = document.createElement('dialog'); box.id = 'filebox'; box.className = 'guide mkbox'; box.setAttribute('aria-labelledby', 'fb-t'); document.body.append(box); box.addEventListener('click', e => { if (e.target === box || e.target.closest('[data-close]')) box.close(); }); }
   let rows, cols, sel;
-  const names = [0, 1, 2, 3].map(h.colName), load = async () => { rows = await book[i].rows(); cols = columns(rows); const free = cols.slice(); sel = GUESS.map(re => { const z = free.findIndex(c => re.test(c.name)); return z < 0 ? null : free.splice(z, 1)[0].i; }); if (cols.length > 3 && sel.filter(v => v !== null).length < 2) sel = cols.slice(0, 4).map(c => c.i); };
-  const got = () => rows.filter(r => typeof r[sel[0]] === 'number').map(r => sel.map(c => typeof r[c] === 'number' ? r[c] : null)), good = () => sel.every(v => v !== null) && new Set(sel).size === 4;
+  const names = [0, 1, 2, 3].map(h.colName), load = async () => { rows = await book[i].rows(); cols = columns(rows); const free = cols.slice(); sel = GUESS.map(re => { const z = free.findIndex(c => re.test(c.name)); return z < 0 ? null : free.splice(z, 1)[0].i; }); if (cols.length > 3 && sel.filter(v => v !== null).length < 2) sel = cols.slice(0, 4).map(c => c.i); if (link && sel[0] === null) sel[0] = link.dated.find(c => !sel.includes(c)) ?? null; if (link?.old) { const was = link.old.cols.map(c => place(rows, c)); if (!was.includes(-1)) sel = was; } };
+  const aged = () => !!link?.dated.includes(sel[0]), feed = () => ({ url: link.url, dec: link.dec, cols: sel.map(c => ({ i: c, head: (cols.find(q => q.i === c)?.name ?? '').slice(0, 200) })), ...(aged() ? { from } : {}) });
+  const got = () => link ? (() => { try { return rowsFor(feed(), { rows, dated: link.dated }, h.weekly, h.max).rows; } catch { return []; } })() : rows.filter(r => typeof r[sel[0]] === 'number').map(r => sel.map(c => typeof r[c] === 'number' ? r[c] : null)), good = () => sel.every(v => v !== null) && new Set(sel).size === 4;
   const draw = () => {
-    const D = good() ? got() : [], say = cols.length < 4 ? T.nodata : !good() ? T.miss : T.rows(D.length);
-    box.innerHTML = `<form novalidate><div class="g-head"><h2 id="fb-t">${T.h}</h2><button type="button" class="g-x" data-close aria-label="${h.t('cancel')}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div><div class="g-body"><p class="small">${T.d}</p>
-      <div class="mk-in fb-in">${book.length > 1 ? `<div class="fb-all"><label class="lab" for="fb-s">${T.sheet}</label><select id="fb-s">${book.map((s, z) => `<option value="${z}"${z === i ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}${names.map((n, j) => `<div><label class="lab" for="fb-${j}">${n}</label><select id="fb-${j}" data-j="${j}"><option value="">${T.none}</option>${cols.map(c => `<option value="${c.i}"${c.i === sel[j] ? ' selected' : ''}>${esc(c.name ? `${c.letter}: ${c.name}` : `${T.col} ${c.letter}`)}</option>`).join('')}</select></div>`).join('')}</div>
-      <p class="hint" role="status">${say}</p>${D.length ? `<div class="scroll"><table class="t"><thead><tr>${names.map(n => `<th scope="col">${n}</th>`).join('')}</tr></thead><tbody>${D.slice(0, 5).map(r => `<tr>${r.map(v => `<td>${v ?? ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>
+    const D = good() ? got() : [], say = cols.length < 4 ? T.nodata : !good() ? T.miss : aged() && !from ? '' : T.rows(D.length), extra = W ? `${link.dec === null ? '' : `<div><label class="lab" for="fb-dec">${W.dec}</label><select id="fb-dec">${[[',', W.comma], ['.', W.point]].map(([v, n]) => `<option value="${v}"${v === link.dec ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`}${aged() ? `<div><label class="lab" for="fb-from">${W.from}</label><div class="box"><input type="date" id="fb-from" value="${from}" min="2000-01-01" max="2099-12-31" aria-describedby="fb-fh"></div><p class="hint" id="fb-fh">${W.fromh}</p></div>` : ''}` : '';
+    box.innerHTML = `<form novalidate><div class="g-head"><h2 id="fb-t">${W ? W.h : T.h}</h2><button type="button" class="g-x" data-close aria-label="${h.t('cancel')}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div><div class="g-body"><p class="small">${T.d}${W ? ` ${W.cum} ${W.cold}` : ''}</p>
+      <div class="mk-in fb-in">${book.length > 1 ? `<div class="fb-all"><label class="lab" for="fb-s">${T.sheet}</label><select id="fb-s">${book.map((s, z) => `<option value="${z}"${z === i ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}${names.map((n, j) => `<div><label class="lab" for="fb-${j}">${n}</label><select id="fb-${j}" data-j="${j}"><option value="">${T.none}</option>${cols.map(c => `<option value="${c.i}"${c.i === sel[j] ? ' selected' : ''}>${esc(c.name ? `${c.letter}: ${c.name}` : `${T.col} ${c.letter}`)}</option>`).join('')}</select></div>`).join('')}${extra}</div>
+      <p class="hint" role="status">${say}</p>${D.length ? `<div class="scroll"><table class="t"><thead><tr>${names.map(n => `<th scope="col">${n}</th>`).join('')}</tr></thead><tbody>${D.slice(0, 5).map(r => `<tr>${r.map(v => `<td>${typeof v === 'number' ? h.field(v) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>
       <div class="mk-foot"><button type="button" class="btn ghost" data-close>${h.t('cancel')}</button>${D.length ? `<button type="submit" class="btn">${T.go}</button>` : ''}</div></form>`;
   };
   await load(); draw();
-  box.onchange = async e => { const id = e.target.id; if (id === 'fb-s') { i = +e.target.value; await load(); } else sel[+e.target.dataset.j] = e.target.value === '' ? null : +e.target.value; draw(); box.querySelector('#' + id)?.focus(); };
-  box.onsubmit = e => { e.preventDefault(); const D = got(); box.close(); h.take(D); }; box.showModal();
+  box.onchange = async e => { const id = e.target.id; if (id === 'fb-s') { i = +e.target.value; await load(); } else if (id === 'fb-from') from = e.target.value; else if (id === 'fb-dec') { const was = sel; Object.assign(link, link.again(e.target.value)); await load(); sel = was.map(c => cols.some(q => q.i === c) ? c : null); } else sel[+e.target.dataset.j] = e.target.value === '' ? null : +e.target.value; draw(); box.querySelector('#' + id)?.focus(); };
+  box.onsubmit = e => { e.preventDefault(); const D = got(), f = link && feed(); box.close(); h.take(D, f); }; box.showModal();
 }

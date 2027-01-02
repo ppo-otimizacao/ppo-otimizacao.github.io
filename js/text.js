@@ -7,6 +7,7 @@ export const T = {
   frango: ['Frango', 'Broilers', 'Pollos'], poedeiras: ['Poedeiras', 'Layers', 'Ponedoras'], suinos: ['Suínos', 'Pigs', 'Cerdos'], bovinos: ['Bovinos', 'Cattle', 'Bovinos'], cattle: ['Produção', 'Production', 'Producción'], corte: ['Corte', 'Beef', 'Carne'], leite: ['Leite', 'Dairy', 'Leche'],
   howto: ['Como usar', 'How to use', 'Cómo usar'], save: ['Arquivo', 'File', 'Archivo'],
   open: ['Abrir planilha', 'Open a spreadsheet', 'Abrir planilla'], opend: ['Arquivo salvo pelo PPO ou planilha com os dados do lote', 'A file saved by PPO or a sheet with the flock data', 'Archivo guardado por el PPO o planilla con los datos del lote'],
+  live: ['Receber dados de um link', 'Receive data from a link', 'Recibir datos de un enlace'], lived: ['Lê as medidas em tempo real, para o cenário aberto', 'Reads the measurements in real time, for the open scenario', 'Lee las medidas en tiempo real, para el escenario abierto'],
   xlsx: ['Salvar em Excel', 'Save as Excel', 'Guardar en Excel'], xlsxd: ['Cenários, dados, curvas e resultados. Pode ser alterado e aberto aqui novamente', 'Scenarios, data, curves and results. It can be changed and opened here again', 'Escenarios, datos, curvas y resultados. Puede modificarse y abrirse aquí de nuevo'],
   print: ['Relatório para imprimir', 'Printed report', 'Informe para imprimir'], printd: ['Papel ou PDF', 'Paper or PDF', 'Papel o PDF'],
   link: ['Copiar link', 'Copy link', 'Copiar enlace'], linkd: ['Abre com os valores informados', 'Opens with the values entered', 'Se abre con los valores informados'],

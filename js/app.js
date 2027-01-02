@@ -146,6 +146,7 @@ function result(k, i) {
 
 /* what is kept: only plausible numbers are read back, from the browser or from a link */
 const EXTRAS = ['bird', 'lot', 'day'], weighed = k => k === 'frango' || k === 'suinos' || k === 'corte'; // other costs; programs in which the animal is sold by weight
+const feedOk = f => f !== null && typeof f === 'object' && typeof f.url === 'string' && f.url.length <= 2000 && /^https:\/\//.test(f.url) && [null, '.', ','].includes(f.dec ?? null) && Array.isArray(f.cols) && f.cols.length === 4 && f.cols.every(c => c && Number.isInteger(c.i) && c.i >= 0 && c.i < 60 && typeof c.head === 'string' && c.head.length <= 200) && (f.from === undefined || /^\d{4}-\d\d-\d\d$/.test(f.from));
 const fin = (v, a, b) => typeof v === 'number' && v >= a && v <= b;
 function clean(o, k, n, kept) { // n: the example it is, none for one that was added
   const e = example(k, n ?? (Number.isInteger(o?.src) && DATA[k][o.src] ? o.src : 0)); if (!o || typeof o !== 'object') return e;
@@ -162,10 +163,11 @@ function clean(o, k, n, kept) { // n: the example it is, none for one that was a
   if (weighed(k)) for (const q of ['min', 'max']) if (fin(o[q], 1e-9, 1e5)) e[q] = o[q]; if (e.min >= e.max) delete e.min;
   if (typeof o.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(o.date) && Number.isFinite(Date.parse(o.date)) && k !== 'leite') e.date = o.date;
   if (o.fit && typeof o.fit === 'object') { const f = Object.fromEntries(C.flatMap((c, j) => { const v = o.fit[c]; return v === 'all' || FLEX.includes(v) || [1, 2, 3].includes(v) || offered(isMade(k, j)).some(m => m.id === v) ? [[c, v]] : []; })); if (Object.keys(f).length) e.fit = f; }
+  if (kept && feedOk(o.feed)) { const { url, dec = null, cols, from, t } = o.feed; e.feed = { url, dec, cols, ...(from ? { from } : {}), t: fin(t, 0, 1e15) ? t : 0 }; }
   if (Array.isArray(o.out)) { const at = new Set(e.rows.flatMap(r => r.slice(1).map((v, c) => [r[0], c + 1, v].join()))), L = o.out.filter(q => Array.isArray(q) && q.length === 3 && at.has(q.join())); if (L.length && enough(rowsOf({ rows: e.rows, out: L }))) e.out = L; }
   return e;
 }
-const slim = ({ rows, draft, ...s }) => s.own ? { ...s, rows } : s, same = (s, k, n) => JSON.stringify(slim(s)) === JSON.stringify(slim(example(k, n)));
+const slim = ({ rows, draft, ...s }) => s.own ? { ...s, rows } : s, bare = ({ feed, ...s }) => slim(s), /* the link of the data stays in this browser: neither the file nor the address to share has it */ same = (s, k, n) => JSON.stringify(slim(s)) === JSON.stringify(slim(example(k, n)));
 const which = k => S.sc[k].length === base(k).length && S.sc[k].every((s, i) => same(s, k, base(k)[i])) ? S.set[k] : ''; // the example on the page, while nothing in it was changed
 // Kept or linked when each example had a list of its own (frango and frango2): the open one stays, followed by what the person did in the other.
 function join(o, k, kept) {
@@ -174,13 +176,13 @@ function join(o, k, kept) {
   const first = base(k, two ? 2 : 1).map((_, i) => L[i]); o.sc[k] = [...first, ...L.slice(first.length), ...did]; if (two) o.sel = { ...o.sel, [k]: o.sel?.[k + '2'] };
 }
 const enough = rows => COLS.every(j => ages(points(rows, j)) >= 6);
-const pack = () => ({ animal: S.animal, gap: S.gap, set: S.set, unit: S.unit, cattle: S.cattle, sel: S.sel, sc: Object.fromEntries(Object.entries(S.sc).map(([k, L]) => [k, L.map(slim)])) });
+const pack = (how = bare) => ({ animal: S.animal, gap: S.gap, set: S.set, unit: S.unit, cattle: S.cattle, sel: S.sel, sc: Object.fromEntries(Object.entries(S.sc).map(([k, L]) => [k, L.map(how)])) });
 function unpack(o, kept) {
   if (!o || typeof o !== 'object') return; if (ANIMALS.includes(o.animal)) S.animal = o.animal; if (o.unit === 'kg' || o.unit === 'duzia') S.unit = o.unit; if (o.cattle === 'corte' || o.cattle === 'leite') S.cattle = o.cattle;
   for (const k in DATA) { if (fin(o.gap?.[k], 0, 400)) S.gap[k] = o.gap[k]; S.set[k] = o.set?.[k] === 2 ? 2 : 1; if (o.sc?.[k + '2']) join(o, k, kept); const L = Array.isArray(o.sc?.[k]) ? o.sc[k] : [], first = base(k).map((_, i) => L[i]), more = L.slice(first.length, MAXSC).filter(q => q && typeof q === 'object'); S.sc[k] = [...first, ...more].map((q, i) => clean(q, k, base(k)[i], kept)); const n = o.sel?.[k]; S.sel[k] = Number.isInteger(n) && S.sc[k][n] ? n : Math.min(S.sel[k], S.sc[k].length - 1); }
 }
 const showExample = () => { const e = $('#examples'); if (e) e.value = which(key()); };
-const keep = () => { showExample(); try { localStorage.setItem(KEY, JSON.stringify(pack())); } catch { /* private mode: nothing is kept */ } };
+const keep = () => { showExample(); try { localStorage.setItem(KEY, JSON.stringify(pack(slim))); } catch { /* private mode: nothing is kept */ } };
 const url = () => { const u = new URL(location.href); u.hash = ''; u.search = ''; u.searchParams.set('lang', S.lang); if (hens()) { u.searchParams.set('a', 'poedeiras'); u.searchParams.set('u', S.unit); } else if (S.animal !== 'frango') u.searchParams.set('a', key()); return u; };
 const encode = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const decode = s => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
@@ -381,24 +383,24 @@ function drawFlock() {
   const others = C.flatMap((c, j) => { const q = r.c[c].best, m = BY_ID[q.id]; if (FLEX.includes(q.id)) return [`<li><b>${t(heads[j])}.</b> ${CURVES[q.id][li()]}: <span class="eq">${CURVES[q.id][3]}</span>${q.s ? `, ${t('fromage', { a: age(q.s) })}` : ''}. ${t(j === 2 ? 'flexm' : 'flexp', { g: num(q.edf, 1), a: age(Math.round(q.turn)) })} λ = ${sci(q.lambda)}</li>`]; return m ? [`<li><b>${t(heads[j])}.</b> ${CURVES[q.id][li()]}: <span class="eq">${CURVES[q.id][3]}</span>${q.s ? `, ${t('fromage', { a: age(q.s) })}` : ''}. ${m.par.map((n, z) => `${n} = ${sci(q.p[z])}`).join('; ')}</li>`] : []; });
   const rank = `<details class="coef" id="rank"${$('#rank')?.open ? ' open' : ''}><summary>${t('rank')}</summary><div id="rank-b"></div></details>`;
   const coef = `${rank}<details class="coef" id="coef"${$('#coef')?.open ? ' open' : ''}><summary>${t('coef')}</summary>${others.length ? `<ul class="small eqs">${others.join('')}</ul>` : ''}<p class="small">${t('coefd')}${hens() ? ' ' + t('coefh') : ''}</p><div class="scroll" tabindex="0" role="region" aria-label="${t('coef')}"><table class="t"><thead><tr><th class="l" scope="col">${t('series')}</th><th class="l" scope="col">${t('model')}</th><th scope="col">R²</th>${[...'abcdfgh'].map(z => `<th scope="col">${z}</th>`).join('')}</tr></thead><tbody>${C.flatMap((c, j) => r.c[c].all.map((q, m) => q && `<tr${m + 1 === r.c[c].model ? ' aria-selected="true"' : ''}><th class="l" scope="row">${t(heads[j])}</th><td class="l">NT${m + 1}</td><td>${r2(q.r2)}</td>${Array.from({ length: 7 }, (_, z) => { const p = toSheet(q); return `<td>${p[z] === undefined ? '' : sci(p[z])}</td>`; }).join('')}</tr>`).filter(Boolean)).join('')}</tbody></table></div></details>`;
-  if (!$('#fl-view')) box.innerHTML = '<h2 id="fl-h"></h2><p class="small" id="fl-d"></p><div class="row" id="fl-b"></div><div class="edit" id="fl-e"></div><div id="fl-view"></div><div id="fl-reps"></div>';
+  if (!$('#fl-view')) box.innerHTML = '<h2 id="fl-h"></h2><p class="small" id="fl-d"></p><div class="row" id="fl-b"></div><div class="feed" id="fl-k" hidden></div><div class="edit" id="fl-e"></div><div id="fl-view"></div><div id="fl-reps"></div>';
   $('#fl-h').textContent = t('h_data'); $('#fl-d').innerHTML = r.s.pending ? t('pending') : r.s.own ? t('dataown') : NOTES[key()][r.s.src - 3]?.[li()] ?? t(hens() ? 'datad_h' : 'datad'); $('#fl-view').innerHTML = fits + coef;
   if ($('#rank').open) drawRank(); $('#rank').ontoggle = () => { if ($('#rank')?.open && !$('#rank-b').innerHTML) drawRank(); };
-  $('#fl-b').innerHTML = `<button type="button" class="btn ghost" id="edit" aria-expanded="${S.open}" aria-controls="fl-e">${t(S.open ? 'close' : 'edit')}</button><button type="button" class="btn ghost" id="openfile">${t('openfile')}</button>`;
+  $('#fl-b').innerHTML = `<button type="button" class="btn ghost" id="edit" aria-expanded="${S.open}" aria-controls="fl-e">${t(S.open ? 'close' : 'edit')}</button><button type="button" class="btn ghost" id="openfile">${t('openfile')}</button>${r.s.feed ? '' : `<button type="button" class="btn ghost" id="readlink">${t('live')}</button>`}`; drawFeed();
   if (!S.open) $('#fl-e').innerHTML = ''; else if (!$('#rows')) drawEdit();
 }
 const wide = () => cur().draft?.[0]?.length ?? 4, cross = d => `<button type="button" class="x" ${d}><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`;
-const cellRow = (r, i) => `<tr>${r.map((v, j) => `<td><input inputmode="decimal" autocomplete="off" data-r="${i}" data-c="${j}" aria-label="${colName(series(j))}, ${j && r.length > 4 ? `${t('rep', { n: Math.ceil(j / 3) })}, ` : ''}${t('row')} ${i + 1}" value="${esc(v)}"${v.trim() && !Number.isFinite(number(v)) ? ' aria-invalid="true"' : ''}></td>`).join('')}</tr>`;
+const cellRow = (r, i) => `<tr>${r.map((v, j) => `<td><input inputmode="decimal" autocomplete="off" data-r="${i}" data-c="${j}" aria-label="${colName(series(j))}, ${j && r.length > 4 ? `${t('rep', { n: Math.ceil(j / 3) })}, ` : ''}${t('row')} ${i + 1}" value="${esc(v)}"${v.trim() && !Number.isFinite(number(v)) ? ' aria-invalid="true"' : ''}${cur().feed ? ' readonly' : ''}></td>`).join('')}</tr>`;
 function drawEdit() {
   cur().draft ??= cur().pending ? [] : cur().rows.map(r => r.map(v => v === null ? '' : field(v))); pad();
   const n = repsOf(cur().draft), many = n > 1, th = j => `<th scope="col">${colName(series(j))}</th>`, cols = Array.from({ length: 3 * n }, (_, j) => th(j + 1)).join(''), left = $('.grid-wrap')?.scrollLeft;
-  $('#fl-e').innerHTML = `<p class="small">${t('paste')}</p><ul class="small reph"><li><b>${t('cross')}</b> ${t('crossd')}</li><li><b>${t('long')}</b> ${t('longd')}</li></ul><div class="grid-wrap"><table class="grid${many ? ' reps' : ''}"${many ? ` style="width: ${5 + 18 * n}rem"` : ''}><thead>${many ? `<tr><th scope="col" rowspan="2">${colName(0)}</th>${Array.from({ length: n }, (_, i) => `<th scope="colgroup" colspan="3"><span>${t('rep', { n: i + 1 })}${cross(`data-delrep="${i}" aria-label="${t('delrep', { n: i + 1 })}"`)}</span></th>`).join('')}</tr><tr>${cols}</tr>` : `<tr>${th(0)}${cols}</tr>`}</thead><tbody id="rows">${cur().draft.map(cellRow).join('')}</tbody></table></div><p class="hint" id="fl-s" role="status"></p><div class="row">${n < MAXREP ? `<button type="button" class="link" id="addrep">${t('addrep')}</button>` : ''}<button type="button" class="link" id="clear">${t('clear')}</button></div>`;
+  $('#fl-e').innerHTML = `${cur().feed ? '' : `<p class="small">${t('paste')}</p>`}<ul class="small reph"${cur().feed ? ' hidden' : ''}><li><b>${t('cross')}</b> ${t('crossd')}</li><li><b>${t('long')}</b> ${t('longd')}</li></ul><div class="grid-wrap"><table class="grid${many ? ' reps' : ''}"${many ? ` style="width: ${5 + 18 * n}rem"` : ''}><thead>${many ? `<tr><th scope="col" rowspan="2">${colName(0)}</th>${Array.from({ length: n }, (_, i) => `<th scope="colgroup" colspan="3"><span>${t('rep', { n: i + 1 })}${cross(`data-delrep="${i}" aria-label="${t('delrep', { n: i + 1 })}"`)}</span></th>`).join('')}</tr><tr>${cols}</tr>` : `<tr>${th(0)}${cols}</tr>`}</thead><tbody id="rows">${cur().draft.map(cellRow).join('')}</tbody></table></div><p class="hint" id="fl-s" role="status"></p><div class="row"${cur().feed ? ' hidden' : ''}>${n < MAXREP ? `<button type="button" class="link" id="addrep">${t('addrep')}</button>` : ''}<button type="button" class="link" id="clear">${t('clear')}</button></div>`;
   if (left) $('.grid-wrap').scrollLeft = left; status();
 }
 const pad = () => { const w = wide(), blank = () => new Array(w).fill(''); while (cur().draft.length < 12 || (cur().draft.length < MAXROWS && cur().draft.at(-1).some(c => c.trim()))) cur().draft.push(blank()); };
-function readDraft() {
+function readDraft(draft = cur().draft) {
     let bad = false; const rows = [], neg = v => { const n = number(v); if (!v.trim()) return null; if (!fin(n, 0, 1e6)) { bad = true; return null; } return n; };
-    for (const r of cur().draft) { const a = neg(r[0]); if (a === null) { if (r.some(c => c.trim())) bad = true; continue; } if (a > MAXAGE) { bad = true; continue; } rows.push([a, ...r.slice(1).map(neg)]); }
+    for (const r of draft) { const a = neg(r[0]); if (a === null) { if (r.some(c => c.trim())) bad = true; continue; } if (a > MAXAGE) { bad = true; continue; } rows.push([a, ...r.slice(1).map(neg)]); }
     rows.sort((a, b) => a[0] - b[0]); return { rows, n: COLS.map(j => ages(points(rows, j))), bad, ok: enough(rows) };
 }
 function status({ rows, n, bad, ok } = readDraft()) {
@@ -417,7 +419,7 @@ function edited() { // a change of scenario within the delay must not send these
 
 /* saving */
 async function xlsx() { (await import('./arquivo.js')).save(fileHost()); }
-const fileHost = () => { const k = key(); return { R, key: k, program: hens() ? 'poedeiras-' + k : k, state: { ...pack(), set: { [k]: S.set[k] }, sel: { [k]: at() }, gap: { [k]: S.gap[k] }, sc: { [k]: S.sc[k].map(slim) } }, rowsOf, t, title, phaseName, colName, weekly: weekly(), weighed: weighed(k), CUR: CUR(), lang: S.lang, SOLD, WORK, division: (s, kg) => cutUp(s) ? division(s, kg) : null, curveName, eggs: eggs(), CURVES, toSheet, yearly: tools.perYear, gap: S.gap[k], number, esc, toast,
+const fileHost = () => { const k = key(); return { R, key: k, program: hens() ? 'poedeiras-' + k : k, state: { ...pack(), set: { [k]: S.set[k] }, sel: { [k]: at() }, gap: { [k]: S.gap[k] }, sc: { [k]: S.sc[k].map(bare) } }, max: MAXROWS, field, date: cur().date, rowsOf, t, title, phaseName, colName, weekly: weekly(), weighed: weighed(k), CUR: CUR(), lang: S.lang, SOLD, WORK, division: (s, kg) => cutUp(s) ? division(s, kg) : null, curveName, eggs: eggs(), CURVES, toSheet, yearly: tools.perYear, gap: S.gap[k], number, esc, toast,
   examples: k => q => { const n = Number.isInteger(q.src) && DATA[k]?.[q.src] ? q.src : 0, e = example(k, n); return { ...e, shown: q.name || NAMES[k][n][li()] }; }, // the example a kept scenario came from
   // a file saved by the site: its scenarios take the place of those on the page
   restore(o) {
@@ -428,8 +430,37 @@ const fileHost = () => { const k = key(); return { R, key: k, program: hens() ? 
     toast(t('restored', { n: sc.length }), () => to(was)); return true;
   },
   // any other sheet: its columns go to the table of the open scenario, and count if there are enough ages
-  take(rows) { const s = cur(), old = [s.draft, s.rows, s.own, s.out, s.pending]; s.draft = rows.map(r => r.map(v => typeof v === 'number' ? field(v) : v ?? '')); S.open = true; $('#fl-e').innerHTML = ''; drawFlock(); const d = readDraft(); if (d.ok) { s.rows = d.rows; s.own = true; delete s.pending; pruneOut(s); keep(); drawResults(); } status(d); $('#flock').scrollIntoView({ block: 'start' }); toast(t('taken', { n: rows.length }), () => { [s.draft, s.rows, s.own, s.out, s.pending] = old; for (const q of ['out', 'pending', 'draft']) if (s[q] === undefined) delete s[q]; $('#fl-e').innerHTML = ''; keep(); drawFlock(); drawResults(); }); },
+  take(rows, feed) { const s = cur(), old = [s.draft, s.rows, s.own, s.out, s.pending, s.feed]; if (feed) s.feed = { ...feed, t: Date.now() }; else delete s.feed; s.draft = rows.map(r => r.map(v => typeof v === 'number' ? field(v) : v ?? '')); S.open = true; $('#fl-e').innerHTML = ''; drawFlock(); const d = readDraft(); if (d.ok) { s.rows = d.rows; s.own = true; delete s.pending; pruneOut(s); drawResults(); } keep(); status(d); $('#flock').scrollIntoView({ block: 'start' }); toast(feed ? Lk.WORDS[S.lang].started(rows.length) : t('taken', { n: rows.length }), () => { [s.draft, s.rows, s.own, s.out, s.pending, s.feed] = old; for (const q of ['out', 'pending', 'draft', 'feed']) if (s[q] === undefined) delete s[q]; $('#fl-e').innerHTML = ''; keep(); drawFlock(); drawResults(); }); },
 }; };
+/* data read from a link again and again (js/link.js): each scenario may have its own, and its table follows it until it is turned off */
+// s.feed: { url, dec, cols: the four columns as { i, head }, from: the date of age zero, when the ages are dates, t: the last reading, failed, mean }
+const EVERY = 6e4; let Lk = null, Box = null, reading = false, typedAt = 0;
+const linked = async () => { [Lk, Box] = await Promise.all([import('./link.js'), import('./linkbox.js')]); }, feeds = () => S.sc[key()].filter(s => s.feed), home = () => en() ? '.' : ',';
+const clock = v => new Intl.DateTimeFormat(loc(), { ...(new Date(v).toDateString() === new Date().toDateString() ? {} : { day: '2-digit', month: '2-digit' }), hour: '2-digit', minute: '2-digit' }).format(v);
+function drawFeed() { const b = $('#fl-k'), f = cur().feed; if (b) { b.hidden = !f || !Box; b.innerHTML = b.hidden ? '' : Box.state(S.lang, f, clock); } }
+async function openLink() {
+  const s = cur(), old = s.feed; try { await linked(); } catch (e) { console.error(e); return toast(t('badfile')); }
+  Box.ask(S.lang, old?.url ?? '', async (url, still) => {
+    const got = await Lk.read(url, home(), old?.url === url ? old.dec ?? undefined : undefined), [{ columns }, file] = await Promise.all([import('./planilha.js'), import('./arquivo.js')]); if (!still() || cur() !== s) return;
+    if (columns(got.rows).length < 4) throw Error('empty'); await file.fromLink({ ...got, url, old }, fileHost());
+  });
+}
+function unlink() { const s = cur(), f = s.feed; delete s.feed; keep(); if (S.open) drawEdit(); drawFlock(); $('#readlink').focus(); toast(Lk.WORDS[S.lang].stopped, () => { s.feed = f; keep(); if (cur() === s) { if (S.open) drawEdit(); drawFlock(); } }); }
+async function poll(loud) { // the scenarios of the program on the page; a link used by two of them is read once
+  if (reading || !feeds().length || (!loud && Date.now() - typedAt < 15e3)) return; reading = true; const k = key(), L = feeds().map(s => [s, s.feed]), asked = new Map(), home1 = home(); let news = false; // not under the fingers of who is typing: the next time
+  try { if (!Lk) await linked(); } catch { reading = false; return; }
+  const got = await Promise.all(L.map(([, f]) => { const id = f.url + '|' + f.dec; if (!asked.has(id)) asked.set(id, Lk.read(f.url, home1, f.dec ?? undefined)); return asked.get(id).then(a => Box.rowsFor(f, a, k !== 'frango' && k !== 'suinos' && k !== 'corte', MAXROWS)).catch(e => ({ bad: Lk.why(e) })); }));
+  reading = false; if (key() !== k) return keep(); // another program is open now: read when it comes back
+  L.forEach(([s, f], i) => { if (s.feed !== f) return; const q = got[i]; f.failed = q.bad; if (q.bad) return; f.t = Date.now(); f.mean = q.mean; if (follow(s, q.rows)) news = true; });
+  const at = document.activeElement?.id; keep(); if (news) { if (S.open && cur().feed) drawEdit(); drawResults(); if (at && document.activeElement?.id !== at) document.getElementById(at)?.focus({ preventScroll: true }); } else drawFeed();
+  if (loud) { $('[data-feed="now"]')?.focus({ preventScroll: true }); if (!cur().feed?.failed) toast(Lk.WORDS[S.lang][news ? 'fresh' : 'same']); }
+}
+function follow(s, rows) { // false: nothing new. With too few ages measured, the rows wait in the table, as when they are typed
+  const draft = rows.map(r => r.map(v => v === null ? '' : field(v))), d = readDraft(draft), was = s.own ? s.rows : s.draft ? readDraft(s.draft).rows : null; if (JSON.stringify(d.rows) === JSON.stringify(was)) return false;
+  s.draft = draft; if (d.ok) { s.rows = d.rows; s.own = true; delete s.pending; pruneOut(s); } return true;
+}
+document.addEventListener('input', () => { typedAt = Date.now(); }, true);
+setInterval(() => { if (!document.hidden) poll(); }, EVERY); const stale = () => { if (!document.hidden && feeds().some(s => Date.now() - s.feed.t > EVERY)) poll(); }; document.addEventListener('visibilitychange', stale);
 let tt; function toast(msg, undo) { const b = $('#toast'); b.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button type="button">${t('undo')}</button>` : ''}`; if (undo) b.querySelector('button').onclick = () => { undo(); b.classList.remove('on'); }; b.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => b.classList.remove('on'), undo ? 8000 : 4000); }
 async function share() { const u = url(); u.hash = 'd=' + encode(pack()); try { await navigator.clipboard.writeText(u.href); toast(t('copied')); } catch { history.replaceState(null, '', u); toast(t('linkhere')); } }
 
@@ -439,9 +470,9 @@ function render() {
   document.documentElement.lang = ['pt-BR', 'en', 'es'][li()]; document.title = t('title'); $('#a11y').href = `acessibilidade.html#${S.lang}`;
   document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => e.setAttribute('aria-label', t(e.dataset.l)));
   document.querySelectorAll('[data-lang]').forEach(b => b.setAttribute('aria-pressed', b.dataset.lang === S.lang)); document.querySelectorAll('[data-animal]').forEach(b => b.setAttribute('aria-pressed', b.dataset.animal === S.animal));
-  $('#menu').innerHTML = ['open', 'xlsx', 'print', 'link'].map(k => `<button type="button" data-save="${k}"><b>${t(k)}</b><span>${t(k + 'd')}</span></button>`).join('');
+  $('#menu').innerHTML = ['open', 'live', 'xlsx', 'print', 'link'].map(k => `<button type="button" data-save="${k}"><b>${t(k)}</b><span>${t(k + 'd')}</span></button>`).join('');
   const box = $('#tests'); const list = key() + S.set[key()]; if (box.dataset.list !== list) { box.innerHTML = ''; box.dataset.list = list; } // the comparison of another example does not stay on the page while the new one is computed
-  $('#flock').innerHTML = ''; $('#mo-cost')?.remove(); $('#mo-sale')?.remove(); /* folded again unless in use */ history.replaceState(null, '', url()); keep(); drawInputs(); drawResults();
+  $('#flock').innerHTML = ''; $('#mo-cost')?.remove(); $('#mo-sale')?.remove(); /* folded again unless in use */ history.replaceState(null, '', url()); keep(); drawInputs(); drawResults(); if (feeds().length) { if (!Box) linked().then(drawFeed, () => {}); stale(); }
 }
 const refocus = (fn, sel) => { fn(); $(sel)?.focus(); };
 document.addEventListener('click', e => {
@@ -455,17 +486,19 @@ document.addEventListener('click', e => {
   else if (d.basis) refocus(() => { s.sale ??= fromLive(s.price); s.basis = d.basis; S.all = false; keep(); drawInputs(); drawResults(); }, `[data-basis="${d.basis}"]`);
   else if (d.lot) refocus(() => { s.lot = +d.lot; keep(); drawInputs(); drawResults(); }, `[data-lot="${d.lot}"]`);
   else if (d.sc !== undefined) refocus(() => { S.sel[key()] = +d.sc; S.open = false; render(); }, b.closest('#compare') ? `.pick[data-sc="${d.sc}"]` : `.seg [data-sc="${d.sc}"]`);
-  else if (d.save) { $('#menu').hidePopover(); ({ open: () => $('#file').click(), xlsx, print: () => window.print(), link: share })[d.save](); }
+  else if (d.save) { $('#menu').hidePopover(); ({ open: () => $('#file').click(), live: openLink, xlsx, print: () => window.print(), link: share })[d.save](); }
   else if (d.del) { s.phases.splice(+d.del, 1); keep(); drawInputs(); drawResults(); $(`[data-ph="${Math.min(+d.del, s.phases.length - 1)}"]`).focus(); }
   else if (b.id === 'addph') { const [a, p] = s.phases.at(-1); s.phases.push([Math.min(MAXAGE, a + 7), p, null]); keep(); drawInputs(); drawResults(); $(`[data-ph="${s.phases.length - 1}"]`).focus(); }
   else if (b.id === 'copyall') { const L = S.sc[key()], sale = q => q.basis === undefined ? {} : { basis: q.basis, strain: q.strain, sale: q.sale && { ...q.sale } }, before = L.map(q => { const { price, birds, op, buy, yield: y, phases } = q; return { price, birds, op, buy, yield: y, phases, x: q.x, min: q.min, max: q.max, ...sale(q) }; }); /* the sex stays: it belongs to the flock's data */ L.forEach(q => { if (q !== s) { q.price = s.price; q.birds = s.birds; q.op = s.op; q.buy = s.buy; q.yield = s.yield; q.phases = s.phases.map(p => [...p]); Object.assign(q, sale(s)); for (const z of ['x', 'min', 'max']) if (s[z]) q[z] = s[z]; else delete q[z]; } }); keep(); drawResults(); toast(t('copydone'), () => { before.forEach((v, i) => { if (!L[i]) return; Object.assign(L[i], v); for (const z of ['x', 'min', 'max']) if (L[i][z] === undefined) delete L[i][z]; }); render(); }); }
-  else if (b.id === 'addsc') { const L = S.sc[key()], from = at() + 1; L.push({ ...s, name: '', pending: undefined, phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), draft: undefined }); S.sel[key()] = L.length - 1; S.open = false; render(); toast(t('added', { n: L.length, m: from })); $('#name').select(); }
+  else if (b.id === 'addsc') { const L = S.sc[key()], from = at() + 1; L.push({ ...s, name: '', pending: undefined, phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), ...(s.feed ? { feed: { ...s.feed } } : {}), draft: s.feed && !s.own ? s.draft : undefined }); S.sel[key()] = L.length - 1; S.open = false; render(); toast(t('added', { n: L.length, m: from })); $('#name').select(); }
   else if (d.addlot !== undefined) { // another flock of the open treatment: its prices, an empty table, and the same name, which is what joins them
-    const L = S.sc[key()], n = name(at()); if (L.length >= MAXSC) return; s.name = n; L.push({ ...s, phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), pending: true, draft: undefined }); S.sel[key()] = L.length - 1; S.open = true; render(); toast(t('addedlot', { n: nth(at()), s: n })); $('#flock').scrollIntoView({ block: 'start' }); $('#rows input').focus({ preventScroll: true }); }
+    const L = S.sc[key()], n = name(at()); if (L.length >= MAXSC) return; s.name = n; L.push({ ...s, phases: s.phases.map(p => [...p]), ...(s.sale ? { sale: { ...s.sale } } : {}), pending: true, draft: undefined, feed: undefined }); S.sel[key()] = L.length - 1; S.open = true; render(); toast(t('addedlot', { n: nth(at()), s: n })); $('#flock').scrollIntoView({ block: 'start' }); $('#rows input').focus({ preventScroll: true }); }
   else if (b.id === 'delsc') { const L = S.sc[key()], k = key(), i = at(); L.splice(i, 1); S.sel[k] = i - 1; S.open = false; render(); $(`.seg [data-sc="${i - 1}"]`).focus(); toast(t('removed', { n: i + 1 }), () => { L.splice(i, 0, s); S.sel[k] = i; render(); }); }
   else if (b.id === 'reset') { const k = key(), i = at(); S.sc[k][i] = example(k, base(k)[i]); S.open = false; render(); $('#reset').focus(); toast(t('resetdone'), () => { S.sc[k][i] = s; render(); }); }
   else if (b.id === 'market') openMarket();
   else if (b.id === 'openfile') $('#file').click();
+  else if (b.id === 'readlink') openLink();
+  else if (d.feed) ({ now: () => poll(true), change: openLink, stop: unlink })[d.feed]();
   else if (d.use) { useCurve(d.use, d.id); $(`[data-use="${d.use}"][data-id="${d.id}"]`)?.focus(); }
   else if (b.id === 'ptall') { const old = s.out; delete s.out; keep(); drawResults(); $('#edit').focus(); toast(t('pt_back'), () => { s.out = old; keep(); drawResults(); }); }
   else if (b.id === 'fitall') { const L = S.sc[key()].filter(q => q !== s), before = L.map(q => q.fit); for (const q of L) q.fit = { ...s.fit }; keep(); drawResults(); $('#fitall').focus(); toast(t('fitdone'), () => { L.forEach((q, i) => { if (before[i]) q.fit = before[i]; else delete q.fit; }); keep(); drawResults(); }); }
@@ -484,7 +517,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.id === 'strain') refocus(() => { cur().strain = e.target.value; keep(); drawInputs(); drawResults(); }, '#strain'); if (e.target.dataset.fit) refocus(() => useCurve(e.target.dataset.fit, e.target.value), '#' + e.target.id); if (e.target.id === 'file' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; import('./arquivo.js').then(m => m.open(f, fileHost())).catch(z => { console.error(z); toast(t('badfile')); }); } if (e.target.id === 'examples' && e.target.value) refocus(() => openExample(+e.target.value), '#examples'); });
 document.addEventListener('focusout', e => { if (e.target.id === 'birds' && !e.target.hasAttribute('aria-invalid')) e.target.value = num(cur().birds); if (e.target.id === 'name' && !e.target.value.trim()) e.target.value = name(at()); });
 document.addEventListener('paste', e => {
-  const el = e.target; if (el.dataset?.r === undefined) return; const cut = pasted(cells(e.clipboardData.getData('text')), en()); if (cut.length === 1 && cut[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
+  const el = e.target; if (el.dataset?.r === undefined) return; if (cur().feed) { e.preventDefault(); return toast(Lk.WORDS[S.lang].lock); } const cut = pasted(cells(e.clipboardData.getData('text')), en()); if (cut.length === 1 && cut[0].length === 1) return; e.preventDefault(); $('#toast').classList.remove('on');
   const r0 = +el.dataset.r, c0 = +el.dataset.c, { g, cols, grow } = arrange(cut, c0), old = wide();
   if (r0 === 0 && c0 === 0 && g.length > 1) cur().draft = []; // a flock pasted from its first age replaces the table, so nothing of the old one is left below it
   const top = Math.max(...cols), w = grow ? Math.max(wide(), Math.min(1 + 3 * MAXREP, 1 + 3 * Math.ceil(top / 3))) : wide(), D = cur().draft; for (const r of D) while (r.length < w) r.push('');
@@ -509,4 +542,4 @@ else if (q.get('a')) { const a = q.get('a'), u = q.get('u'); if (a === 'corte' |
 addEventListener('hashchange', () => { if (location.hash.startsWith('#d=')) location.reload(); }); // a link with data pasted where the site is already open
 let saved; try { saved = localStorage.getItem('ppo-lang'); } catch { /* not kept */ }
 S.lang = [q.get('lang'), saved].find(l => LANGS.includes(l)) ?? 'pt';
-render();
+render(); poll(); // the links are read at the opening, however recent the last reading
