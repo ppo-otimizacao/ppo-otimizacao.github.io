@@ -77,6 +77,6 @@ async function choose(book, h, link) {
       <div class="mk-foot"><button type="button" class="btn ghost" data-close>${h.t('cancel')}</button>${D.length ? `<button type="submit" class="btn">${T.go}</button>` : ''}</div></form>`;
   };
   await load(); draw();
-  box.onchange = async e => { const id = e.target.id; if (id === 'fb-s') { i = +e.target.value; await load(); } else if (id === 'fb-from') from = e.target.value; else if (id === 'fb-dec') { const was = sel; Object.assign(link, link.again(e.target.value)); await load(); sel = was.map(c => cols.some(q => q.i === c) ? c : null); } else sel[+e.target.dataset.j] = e.target.value === '' ? null : +e.target.value; draw(); box.querySelector('#' + id)?.focus(); };
+  box.onchange = async e => { const id = e.target.id; if (id === 'fb-s') { i = +e.target.value; await load(); } else if (id === 'fb-from') from = e.target.value; else if (id === 'fb-dec') { const was = sel; Object.assign(link, link.again(e.target.value)); await load(); sel = sel.map((c, j) => was[j] !== null && cols.some(q => q.i === was[j]) ? was[j] : c); } else sel[+e.target.dataset.j] = e.target.value === '' ? null : +e.target.value; draw(); box.querySelector('#' + id)?.focus(); };
   box.onsubmit = e => { e.preventDefault(); const D = got(), f = link && feed(); box.close(); h.take(D, f); }; box.showModal();
 }
