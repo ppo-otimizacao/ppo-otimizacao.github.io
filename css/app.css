@@ -196,3 +196,4 @@ select { width: 100%; height: 40px; border: 1px solid var(--other); border-radiu
 .feed { max-width: 660px; margin-top: .9rem; padding: .7rem .9rem; border: 1px solid var(--green-line); border-radius: 6px; } .feed b { color: var(--ink); } .feed .row { margin-top: .1rem; } .row[hidden] { display: none; } .grid input[readonly] { cursor: default; }
 .lk-in { margin: 1rem 0; } .mkbox .lk-how { padding-left: 1.1rem; list-style: disc; } .mkbox .lk-how li + li { margin-top: .25rem; } #linkbox .box input { font-weight: 500; }
 @media (max-width: 640px) { .feed .link { min-height: 44px; } } @media print { .feed { display: none; } }
+#side-link:empty { display: none; } #side-link .btn { width: 100%; } #side-link .feed { margin-top: 0; background: var(--paper); } #side-link .row { flex-wrap: wrap; }

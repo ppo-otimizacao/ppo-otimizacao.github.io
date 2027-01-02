@@ -209,12 +209,13 @@ function drawInputs() {
     <div><label class="lab" for="examples">${t('example')}</label><select id="examples"><option value="">${t('choose')}</option>${EXAMPLES[k].map((n, i) => `<option value="${i + 1}">${n[li()]}</option>`).join('')}</select></div>
     <div><span class="lab">${t('scenario')}</span>${seg(S.sc[key()].map((_, i) => [i, i + 1]), at(), 'sc', t('scenario'))}${S.sc[key()].length < MAXSC ? `<button type="button" class="link" id="addsc">${t('addsc')}</button>` : `<p class="hint">${t('maxsc', { n: MAXSC })}</p>`}</div>
     <div><label class="lab" for="name">${t('name')}</label><div class="box"><input id="name" maxlength="40" autocomplete="off" value="${esc(name(at()))}" aria-describedby="name-h"></div><p class="hint" id="name-h">${t('sametreat')}</p>${S.sc[key()].length < MAXSC ? `<button type="button" class="link" data-addlot>${t('addlot')}</button>` : ''}</div>
+    <div id="side-link"></div>
     <button type="button" class="btn ghost" id="market">${t('mk')}</button>
     ${k === 'frango' ? saleInputs(s) : input('price', t('price_' + k), field(s.price, 2), t(k === 'duzia' ? 'perdz' : 'perkg'))}${s.yield === undefined ? '' : input('yield', t('yield'), field(s.yield), '%')}${input('birds', t('birds'), num(s.birds), t('ofbirds'))}${s.buy === undefined ? '' : input('buy', t('buy'), field(s.buy, 2), t('perhead'))}${input('op', t('op'), field(s.op), t('opu'), t('oph'))}${moreInputs(s, k)}
     <fieldset><legend class="lab">${t('feed')}</legend><table class="phases"><thead><tr><th scope="col">${t('phase')}</th><th scope="col">${t(weekly() ? 'until_w' : 'until_d')}</th><th scope="col">${t('feedprice')}</th><td></td></tr></thead><tbody>
     ${s.phases.map((p, i) => { const n = phaseName(p) ?? `${t('phase')} ${i + 1}`; return `<tr><th scope="row">${n}</th><td><div class="box"><input inputmode="numeric" autocomplete="off" data-ph="${i}" data-j="0" aria-label="${n}, ${t(weekly() ? 'until_w' : 'until_d')}" value="${p[0]}"></div></td><td><div class="box"><input inputmode="decimal" autocomplete="off" data-ph="${i}" data-j="1" aria-label="${n}, ${t('feedprice')}" value="${field(p[1], 2)}"></div></td><td>${one ? '' : `<button type="button" class="x" data-del="${i}" aria-label="${t('delphase', { n: i + 1 })}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>`}</td></tr>`; }).join('')}
     </tbody></table><p class="err" id="ph-e" role="alert"></p>${s.phases.length < 20 && s.phases.at(-1)[0] < MAXAGE ? `<button type="button" class="link" id="addph">${t('addphase')}</button>` : ''}</fieldset>
-    <div class="acts"><button type="button" class="link" id="copyall">${t('copyall')}</button>${at() < base(key()).length ? `<button type="button" class="link" id="reset">${t('reset')}</button>` : `<button type="button" class="link" id="delsc">${t('delsc')}</button>`}</div><p class="now" id="now" role="status"></p>`; showExample();
+    <div class="acts"><button type="button" class="link" id="copyall">${t('copyall')}</button>${at() < base(key()).length ? `<button type="button" class="link" id="reset">${t('reset')}</button>` : `<button type="button" class="link" id="delsc">${t('delsc')}</button>`}</div><p class="now" id="now" role="status"></p>`; showExample(); drawFeed();
 }
 const fresh = (k, n) => { S.set[k] = n; S.sc[k] = base(k).map(i => example(k, i)); S.sel[k] = n === 1 && FIRST[k] || 0; tools.forget(); };
 function openExample(n) { // what the person had changed can be brought back
@@ -437,7 +438,13 @@ const fileHost = () => { const k = key(); return { R, key: k, program: hens() ? 
 const EVERY = 6e4; let Lk = null, Box = null, reading = false, typedAt = 0;
 const linked = async () => { [Lk, Box] = await Promise.all([import('./link.js'), import('./linkbox.js')]); }, feeds = () => S.sc[key()].filter(s => s.feed), home = () => en() ? '.' : ',';
 const clock = v => new Intl.DateTimeFormat(loc(), { ...(new Date(v).toDateString() === new Date().toDateString() ? {} : { day: '2-digit', month: '2-digit' }), hour: '2-digit', minute: '2-digit' }).format(v);
-function drawFeed() { const b = $('#fl-k'), f = cur().feed; if (b) { b.hidden = !f || !Box; b.innerHTML = b.hidden ? '' : Box.state(S.lang, f, clock); } }
+function drawFeed() { // at the side, where it is turned on, and by the table that follows the link
+  const f = cur().feed, on = f && Box, at = document.activeElement?.dataset?.feed, from = at && place(), b = $('#fl-k'), side = $('#side-link');
+  if (b) { b.hidden = !on; b.innerHTML = on ? Box.state(S.lang, f, clock) : ''; }
+  if (side) side.innerHTML = on ? `<div class="feed">${Box.state(S.lang, f, clock, true)}</div>` : f ? '' : `<button type="button" class="btn ghost" data-live>${t('live')}</button>`;
+  if (at) $(`${from} [data-feed="${at}"]`)?.focus({ preventScroll: true });
+}
+const place = () => document.activeElement?.closest('#side-link') ? '#side-link' : '#fl-k'; // which of the two has the focus
 async function openLink() {
   const s = cur(), old = s.feed; try { await linked(); } catch (e) { console.error(e); return toast(t('badfile')); }
   Box.ask(S.lang, old?.url ?? '', async (url, still) => {
@@ -445,15 +452,15 @@ async function openLink() {
     if (columns(got.rows).length < 4) throw Error('empty'); await file.fromLink({ ...got, url, old }, fileHost());
   });
 }
-function unlink() { const s = cur(), f = s.feed; delete s.feed; keep(); if (S.open) drawEdit(); drawFlock(); $('#readlink').focus(); toast(Lk.WORDS[S.lang].stopped, () => { s.feed = f; keep(); if (cur() === s) { if (S.open) drawEdit(); drawFlock(); } }); }
+function unlink() { const s = cur(), f = s.feed, back = place() === '#fl-k' ? '#readlink' : '#side-link button'; delete s.feed; keep(); if (S.open) drawEdit(); drawFlock(); $(back).focus(); toast(Lk.WORDS[S.lang].stopped, () => { s.feed = f; keep(); if (cur() === s) { if (S.open) drawEdit(); drawFlock(); } }); }
 async function poll(loud) { // the scenarios of the program on the page; a link used by two of them is read once
-  if (reading || !feeds().length || (!loud && Date.now() - typedAt < 15e3)) return; reading = true; const k = key(), L = feeds().map(s => [s, s.feed]), asked = new Map(), home1 = home(); let news = false; // not under the fingers of who is typing: the next time
+  if (reading || !feeds().length || (!loud && Date.now() - typedAt < 15e3)) return; reading = true; const from = place(), k = key(), L = feeds().map(s => [s, s.feed]), asked = new Map(), home1 = home(); let news = false; // not under the fingers of who is typing: the next time
   try { if (!Lk) await linked(); } catch { reading = false; return; }
   const got = await Promise.all(L.map(([, f]) => { const id = f.url + '|' + f.dec; if (!asked.has(id)) asked.set(id, Lk.read(f.url, home1, f.dec ?? undefined)); return asked.get(id).then(a => Box.rowsFor(f, a, k !== 'frango' && k !== 'suinos' && k !== 'corte', MAXROWS)).catch(e => ({ bad: Lk.why(e) })); }));
   reading = false; if (key() !== k) return keep(); // another program is open now: read when it comes back
   L.forEach(([s, f], i) => { if (s.feed !== f) return; const q = got[i]; f.failed = q.bad; if (q.bad) return; f.t = Date.now(); f.mean = q.mean; if (follow(s, q.rows)) news = true; });
   const at = document.activeElement?.id; keep(); if (news) { if (S.open && cur().feed) drawEdit(); drawResults(); if (at && document.activeElement?.id !== at) document.getElementById(at)?.focus({ preventScroll: true }); } else drawFeed();
-  if (loud) { $('[data-feed="now"]')?.focus({ preventScroll: true }); if (!cur().feed?.failed) toast(Lk.WORDS[S.lang][news ? 'fresh' : 'same']); }
+  if (loud) { $(`${from} [data-feed="now"]`)?.focus({ preventScroll: true }); if (!cur().feed?.failed) toast(Lk.WORDS[S.lang][news ? 'fresh' : 'same']); }
 }
 function follow(s, rows) { // false: nothing new. With too few ages measured, the rows wait in the table, as when they are typed
   const draft = rows.map(r => r.map(v => v === null ? '' : field(v))), d = readDraft(draft), was = s.own ? s.rows : s.draft ? readDraft(s.draft).rows : null; if (JSON.stringify(d.rows) === JSON.stringify(was)) return false;
@@ -497,8 +504,8 @@ document.addEventListener('click', e => {
   else if (b.id === 'reset') { const k = key(), i = at(); S.sc[k][i] = example(k, base(k)[i]); S.open = false; render(); $('#reset').focus(); toast(t('resetdone'), () => { S.sc[k][i] = s; render(); }); }
   else if (b.id === 'market') openMarket();
   else if (b.id === 'openfile') $('#file').click();
-  else if (b.id === 'readlink') openLink();
-  else if (d.feed) ({ now: () => poll(true), change: openLink, stop: unlink })[d.feed]();
+  else if (b.id === 'readlink' || d.live !== undefined) openLink();
+  else if (d.feed) { b.focus({ preventScroll: true }); /* Safari does not focus what is clicked */ ({ now: () => poll(true), change: openLink, stop: unlink })[d.feed](); }
   else if (d.use) { useCurve(d.use, d.id); $(`[data-use="${d.use}"][data-id="${d.id}"]`)?.focus(); }
   else if (b.id === 'ptall') { const old = s.out; delete s.out; keep(); drawResults(); $('#edit').focus(); toast(t('pt_back'), () => { s.out = old; keep(); drawResults(); }); }
   else if (b.id === 'fitall') { const L = S.sc[key()].filter(q => q !== s), before = L.map(q => q.fit); for (const q of L) q.fit = { ...s.fit }; keep(); drawResults(); $('#fitall').focus(); toast(t('fitdone'), () => { L.forEach((q, i) => { if (before[i]) q.fit = before[i]; else delete q.fit; }); keep(); drawResults(); }); }

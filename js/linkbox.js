@@ -17,7 +17,7 @@ export function ask(lang, url, use) { // use(url): reads it and goes on; what it
   };
   box.showModal(); input.select();
 }
-export const state = (lang, { t, failed, mean }, clock) => { const T = WORDS[lang]; return `<p class="small"><b>${T.on}</b> ${t ? T.last(clock(t)) : T.never}${mean ? ` ${T.mean[mean]}` : ''}</p>${failed ? `<p class="err" role="alert">${T.err[failed]}</p>` : ''}<div class="row">${['now', 'change', 'stop'].map(k => `<button type="button" class="link" data-feed="${k}">${T[k]}</button>`).join('')}</div>`; };
+export const state = (lang, { t, failed, mean }, clock, quiet) => { const T = WORDS[lang]; return `<p class="small"><b>${T.on}</b> ${t ? T.last(clock(t)) : T.never}${mean ? ` ${T.mean[mean]}` : ''}</p>${failed ? `<p class="err"${quiet ? '' : ' role="alert"'}>${T.err[failed]}</p>` : ''}<div class="row">${['now', 'change', 'stop'].map(k => `<button type="button" class="link" data-feed="${k}">${T[k]}</button>`).join('')}</div>`; };
 
 // The four columns of an answer as the rows of the table. f: { cols: [{ i, head }], from: the date of age zero, when the ages come as dates }; weekly: the ages are weeks.
 export function rowsFor(f, { rows, dated }, weekly, max) {

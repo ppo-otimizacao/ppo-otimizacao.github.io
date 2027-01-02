@@ -1,7 +1,7 @@
 // "Como usar": the step-by-step guide, opened from the button at the top. Loaded only when asked for.
 // The text follows the program on the page: frango, kg and duzia (hens), suinos, corte, leite. A text is a string or { program: string, all }.
 // Every claim here describes the app as it is. The three languages share one structure (tests/test_guide.mjs checks it); only the words differ.
-const GO = ['#animals', '#sets|#inputs', '#sale|#price', '#inputs .phases', '#edit', '#readlink|#fl-k|#edit', '#fit-w', '#answer', '#tools', '#compare', '#days', '.tools [popovertarget="menu"]'];
+const GO = ['#animals', '#sets|#inputs', '#sale|#price', '#inputs .phases', '#edit', '#side-link', '#fit-w', '#answer', '#tools', '#compare', '#days', '.tools [popovertarget="menu"]'];
 const OPTIONAL = [5, 6, 10];
 
 const pt = {

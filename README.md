@@ -18,7 +18,7 @@ Cada programa tem dois exemplos na lista Abrir um exemplo. O escolhido entra no 
 
 Preços de mercado por estado: `js/mercado.js` lê as cotações do site PPFR (`dados/mercado.json`, atualizado aos sábados pelo repositório `ppfr-racoes`) e converte milho, farelo e óleo de soja em preço de ração por fase, com a composição das rações do exemplo. As fontes e o método estão nos comentários.
 
-Dados em tempo real: `js/link.js` lê um link informado pelo usuário (planilha Google, CSV ou JSON) ao abrir a página e a cada minuto, e é o mesmo arquivo do PPFM: uma correção em um deve ir para o outro. `js/linkbox.js` é a janela. Cada cenário pode ter o seu link, que fica somente no navegador e não entra no Excel nem em Copiar link.
+Dados em tempo real: `js/link.js` lê um link informado pelo usuário (planilha Google, CSV ou JSON) ao abrir a página e a cada minuto, e é o mesmo arquivo do PPFM e do PPM: uma correção em um deve ir para os outros. `js/linkbox.js` é a janela. O botão e o estado do link aparecem no painel lateral e em Dados do lote (`drawFeed`). Cada cenário pode ter o seu link, que fica somente no navegador e não entra no Excel nem em Copiar link.
 
 Para abrir no computador:
 
